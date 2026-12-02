@@ -1,9 +1,12 @@
 //! Explicit reading mode: current active learning content, with no attempt/progress writes.
+use crate::learning_format::Criteria;
+#[cfg(test)]
 use crate::{
     error::{AppError, AppResult},
-    learning_format::{validate_criteria, Criteria},
+    learning_format::validate_criteria,
     validation::is_valid_id,
 };
+#[cfg(test)]
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +20,7 @@ pub struct StudyRequest {
 }
 #[derive(Serialize)]
 pub struct StudyItem {
+    pub material_hash: String,
     pub dataset_revision: u64,
     pub dataset_id: String,
     pub item_id: String,
@@ -33,6 +37,7 @@ pub struct StudyPage {
     pub items: Vec<StudyItem>,
 }
 
+#[cfg(test)]
 pub fn browse(db: &mut Connection, version: u8, request: StudyRequest) -> AppResult<StudyPage> {
     if !matches!(version, 1 | 2)
         || !(1..=50).contains(&request.limit)
@@ -122,6 +127,7 @@ pub fn browse(db: &mut Connection, version: u8, request: StudyRequest) -> AppRes
                 return Err(AppError::inconsistent());
             }
             items.push(StudyItem {
+                material_hash: String::new(),
                 dataset_revision: revision as u64,
                 dataset_id: row.get(0)?,
                 item_id: row.get(1)?,

@@ -1,14 +1,20 @@
-use crate::{
-    error::{AppError, AppResult},
-    package::{load_initial, validate_package, Package},
-};
+use crate::error::{AppError, AppResult};
+#[cfg(test)]
+use crate::package::{load_initial, validate_package, Package};
+#[cfg(test)]
 use chrono::Utc;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, TransactionBehavior};
+#[cfg(test)]
+use rusqlite::{OpenFlags, OptionalExtension};
 use serde::Serialize;
+#[cfg(test)]
 use sha2::{Digest, Sha256};
-use std::{fs, path::PathBuf, time::Duration};
+use std::path::PathBuf;
+#[cfg(test)]
+use std::{fs, time::Duration};
+#[cfg(test)]
 use uuid::Uuid;
-
+#[cfg(test)]
 const SCHEMA: &str = include_str!("../migrations/V001_Initial.sql");
 
 #[derive(Clone)]
@@ -32,13 +38,18 @@ pub struct AppStatus {
     pub storage: &'static str,
     pub dataset_count: usize,
     pub question_count: usize,
+    /// 읽지 못한 관리 자료 개수 등 현재 상태 안내.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
+#[cfg(test)]
 pub struct Store {
     pub(crate) connection: Connection,
     learner_id: String,
 }
 
+#[cfg(test)]
 fn configure(connection: &Connection) -> AppResult<()> {
     connection.busy_timeout(Duration::from_secs(3))?;
     connection.execute_batch(
@@ -55,6 +66,7 @@ fn configure(connection: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn metadata(connection: &Connection, key: &str) -> AppResult<Option<String>> {
     connection
         .query_row(
@@ -66,6 +78,7 @@ fn metadata(connection: &Connection, key: &str) -> AppResult<Option<String>> {
         .map_err(|_| AppError::inconsistent())
 }
 
+#[cfg(test)]
 fn canonicalize(value: serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(mut values) => {
@@ -87,6 +100,7 @@ fn canonicalize(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
+#[cfg(test)]
 fn ensure_empty(connection: &Connection) -> AppResult<()> {
     for table in [
         "learners",
@@ -112,6 +126,7 @@ fn ensure_empty(connection: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn seed(connection: &mut Connection, packages: &[Package], create_schema: bool) -> AppResult<()> {
     for package in packages {
         validate_package(package)?;
@@ -189,6 +204,7 @@ fn seed(connection: &mut Connection, packages: &[Package], create_schema: bool) 
     Ok(())
 }
 
+#[cfg(test)]
 impl Store {
     pub fn open(paths: &AppPaths) -> AppResult<Self> {
         let final_path = paths.db_dir.join("study.db");
@@ -314,10 +330,12 @@ impl Store {
             storage: "ready",
             dataset_count: datasets.len(),
             question_count: datasets.iter().map(|d| d.question_count).sum(),
+            notice: None,
         })
     }
 }
 
+#[cfg(test)]
 mod exams;
 pub(crate) mod history;
 #[cfg(test)]

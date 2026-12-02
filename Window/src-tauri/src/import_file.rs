@@ -56,7 +56,7 @@ fn read_selected(path: &Path) -> AppResult<SelectedImportFile> {
     })
 }
 #[cfg(windows)]
-pub fn select(owner: isize, kind: &str) -> AppResult<Option<SelectedImportFile>> {
+pub fn select(owner: isize, kind: &str) -> AppResult<Option<(SelectedImportFile, std::path::PathBuf)>> {
     use windows::{
         core::w,
         Win32::{
@@ -119,7 +119,8 @@ pub fn select(owner: isize, kind: &str) -> AppResult<Option<SelectedImportFile>>
         CoTaskMemFree(Some(raw.0 as *const std::ffi::c_void));
         path.map_err(|_| failure())?
     };
-    read_selected(Path::new(&path)).map(Some)
+    // 경로는 화면에 돌려주지 않고 원본 위치 기록에만 쓴다.
+    read_selected(Path::new(&path)).map(|file| Some((file, std::path::PathBuf::from(path))))
 }
 
 #[cfg(test)]

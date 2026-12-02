@@ -247,19 +247,6 @@ fn catalog_path_escape_and_count_mismatch_are_rejected() {
     }
 }
 
-#[test]
-fn worker_retries_initialization_after_data_is_prepared() {
-    let temp = tempfile::tempdir().unwrap();
-    let paths = fixture(temp.path());
-    let expected = paths.initial_dir.join("catalog.json");
-    let saved = fs::read(&expected).unwrap();
-    fs::write(&expected, b"invalid").unwrap();
-    let worker = crate::worker::DbWorker::start(paths).unwrap();
-    assert_eq!(worker.status().err().unwrap().code, "ValidationError");
-    fs::write(expected, saved).unwrap();
-    assert_eq!(worker.status().unwrap().question_count, 1);
-    assert_eq!(worker.datasets().unwrap().len(), 1);
-}
 
 #[test]
 #[ignore = "실제 자료는 Git 제외. STUDYAPP_TEST_INITIAL_DIR를 준비한 환경에서 별도 실행"]

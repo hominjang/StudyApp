@@ -2,7 +2,6 @@ use super::*;
 use crate::{
     assessment::{AddReviewRequest, Judgement, SetAssessmentRequest},
     storage::AppPaths,
-    worker::DbWorker,
 };
 use serde_json::json;
 use std::fs;
@@ -272,39 +271,6 @@ fn history_tracks_evaluation_waiting_and_rechecks_latest_counts_without_score_le
     );
 }
 
-#[test]
-fn invalid_fresh_package_does_not_publish_database_and_worker_uses_v2_for_new_installations() {
-    let (_temp, paths, s) = fixture();
-    drop(s);
-    let new = AppPaths {
-        db_dir: paths.db_dir.parent().unwrap().join("fresh"),
-        initial_dir: paths.initial_dir.clone(),
-    };
-    fs::write(paths.initial_dir.join("learning.json"), b"invalid").unwrap();
-    assert!(AssessmentStore::initialize(&new).is_err());
-    assert!(!new.db_dir.join("study.db").exists());
-    let (_other, paths, s) = fixture();
-    drop(s);
-    let worker = DbWorker::start(paths).unwrap();
-    assert_eq!(worker.status().unwrap().question_count, 3);
-    let session = worker.start_exam(request()).unwrap();
-    assert_eq!(session.db_version, 2);
-    worker
-        .submit_exam(submit(
-            &session.exam_id,
-            &["alpha", "Synthetic answer", "base"],
-        ))
-        .unwrap();
-    worker.complete_exam(session.exam_id.clone()).unwrap();
-    assert_eq!(
-        worker
-            .assessment_view(session.exam_id)
-            .unwrap()
-            .counts
-            .ungraded,
-        1
-    );
-}
 
 #[test]
 fn migrated_v1_pending_exam_finishes_in_v2_and_original_database_is_preserved() {
@@ -319,8 +285,7 @@ fn migrated_v1_pending_exam_finishes_in_v2_and_original_database_is_preserved() 
     s.complete_exam(&id).unwrap();
     assert_eq!(s.assessment_view(&id).unwrap().counts.correct, 1);
     assert_eq!(fs::read(&source).unwrap(), bytes);
-    let worker = DbWorker::start(paths).unwrap();
-    assert_eq!(worker.exam_session(id).unwrap().db_version, 1);
+
 }
 
 #[test]

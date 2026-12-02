@@ -1,12 +1,52 @@
 use super::*;
-use crate::{
-    learning_format::{load_catalog, ParsedPackage},
-    storage::AppPaths,
-};
+#[cfg(test)]
+use crate::learning_format::{load_catalog, ParsedPackage};
+use crate::storage::AppPaths;
 use std::fs;
 
 impl AssessmentStore {
     /// Fresh installations only. Existing files are opened, never replaced or upgraded here.
+    pub fn initialize_records(paths: &AppPaths) -> AppResult<Self> {
+        let path = paths.db_dir.join("learning-records.db");
+        fs::create_dir_all(&paths.db_dir)?;
+        if !path.exists() {
+            let temp = tempfile::NamedTempFile::new_in(&paths.db_dir)?;
+            let db = Connection::open(temp.path())?;
+            db.execute_batch(include_str!("../../migrations/R001_Records.sql"))?;
+            let learner = Uuid::new_v4().to_string();
+            db.execute(
+                "INSERT INTO learners VALUES (?1,?2)",
+                params![learner, Utc::now().to_rfc3339()],
+            )?;
+            for (key, value) in [
+                ("application_id", "StudyApp"),
+                ("db_schema_version", "2"),
+                ("records_schema_version", "1"),
+                ("local_learner_id", learner.as_str()),
+            ] {
+                db.execute(
+                    "INSERT INTO app_metadata VALUES (?1,?2)",
+                    params![key, value],
+                )?;
+            }
+            drop(db);
+            temp.as_file().sync_all()?;
+            temp.persist_noclobber(&path)
+                .map_err(|_| AppError::inconsistent())?;
+        }
+        let mut store = Self::open(&path)?;
+        let schema: String = store.db.query_row(
+            "SELECT value FROM app_metadata WHERE key='records_schema_version'",
+            [],
+            |r| r.get(0),
+        )?;
+        if schema != "1" {
+            return Err(AppError::inconsistent());
+        }
+        store.material_dir = Some(paths.initial_dir.clone());
+        Ok(store)
+    }
+    #[cfg(test)]
     pub fn initialize(paths: &AppPaths) -> AppResult<Self> {
         let target = paths.db_dir.join("study.db");
         if target.exists() {
@@ -56,6 +96,7 @@ impl AssessmentStore {
     }
 }
 
+#[cfg(test)]
 fn seed(db: &mut Connection, packages: &[ParsedPackage]) -> AppResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     for (position, p) in packages.iter().enumerate() {

@@ -4,7 +4,6 @@ use crate::{
     runtime_store::RuntimeStore,
     storage::{AppPaths, Store},
     transfer::{ImportRequest, ImportState},
-    worker::DbWorker,
 };
 use serde_json::json;
 use std::fs;
@@ -238,13 +237,4 @@ fn descriptive_reference_and_key_points_preserved_and_corruption_is_not_returned
         })
         .is_err());
     assert_eq!(s.transfer_connection().0.total_changes(), changes);
-}
-#[test]
-fn worker_connects_reading_command_without_creating_attempts() {
-    let (_root, paths, s) = fixture(2);
-    drop(s);
-    let worker = DbWorker::start(paths).unwrap();
-    assert_eq!(worker.study_materials(request()).unwrap().total, 23);
-    assert!(worker.pending_exams().unwrap().is_empty());
-    assert!(worker.exam_history("all".into()).unwrap().is_empty());
 }

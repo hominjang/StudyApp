@@ -66,3 +66,13 @@ impl From<rusqlite::Error> for AppError {
         )
     }
 }
+
+impl From<std::io::Error> for AppError {
+    fn from(_: std::io::Error) -> Self {
+        Self::new(
+            "FileAccessFailure",
+            "파일을 읽거나 저장하지 못했어요. 파일 위치와 쓰기 권한을 확인해주세요.",
+            true,
+        )
+    }
+}

@@ -37,7 +37,7 @@ try {
         $env:PATH = (Join-Path $taskCargoRoot 'bin') + ';' + $env:PATH
     }
     if ($Task -eq 'tauri:dev' -and -not $env:STUDYAPP_DB_DIR) {
-        $env:STUDYAPP_DB_DIR = Join-Path $taskRepoRoot '.tools/runtime'
+        $env:STUDYAPP_DB_DIR = Join-Path $taskRepoRoot '.tools/records-runtime'
     }
     Set-Location -LiteralPath $taskWindowRoot
     & $taskNodeExe $taskNpmCli run $Task

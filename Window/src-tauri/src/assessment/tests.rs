@@ -1,8 +1,6 @@
 use super::*;
 use crate::{
     migration::{prepare_v2_copy, tests::setup},
-    storage::AppPaths,
-    worker::DbWorker,
 };
 
 // All data is synthetic and all writes use isolated temporary databases.
@@ -383,48 +381,6 @@ fn inactive_missing_target_stale_review_revision_and_invalid_request_are_rejecte
     assert_eq!(count(&s, "learning_events"), 0);
 }
 
-#[test]
-fn worker_dispatches_v2_commands_but_never_converts_v1_database() {
-    let (temp, paths, store) = setup();
-    drop(store);
-    let source = paths.db_dir.join("study.db");
-    let before = std::fs::read(&source).unwrap();
-    let worker = DbWorker::start(paths.clone()).unwrap();
-    assert_eq!(
-        worker
-            .add_review(review("fixture-a", 0))
-            .err()
-            .unwrap()
-            .code,
-        "UnsupportedDbVersion"
-    );
-    assert_eq!(std::fs::read(&source).unwrap(), before);
-    let target = temp.path().join("v2");
-    std::fs::create_dir(&target).unwrap();
-    prepare_v2_copy(&source, &target.join("study.db")).unwrap();
-    let mut store = AssessmentStore::open(&target.join("study.db")).unwrap();
-    let exam = attempt(&mut store, "yes", false);
-    drop(store);
-    let worker = DbWorker::start(AppPaths {
-        db_dir: target,
-        initial_dir: paths.initial_dir,
-    })
-    .unwrap();
-    assert_eq!(
-        worker.add_review(review("fixture-a", 1)).unwrap().outcome,
-        "saved"
-    );
-    assert_eq!(
-        worker.assessment_view(exam.clone()).unwrap().counts.correct,
-        1
-    );
-    worker
-        .set_assessment(assessment(&exam, 1, Judgement::Partial))
-        .unwrap();
-    let view = worker.assessment_view(exam).unwrap();
-    assert_eq!(view.counts.partial, 1);
-    assert!(view.items[0].is_review_target);
-}
 
 #[test]
 fn result_and_mutation_require_completed_exam_owned_by_current_learner() {

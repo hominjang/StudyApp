@@ -82,42 +82,67 @@ fn criterion(text: &str, kind: &str) -> AppResult<Criteria> {
 
 impl AssessmentStore {
     pub fn list_datasets(&mut self) -> AppResult<Vec<DatasetSummary>> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Deferred)?;
-        let rows=tx.prepare("SELECT d.dataset_id,d.title,d.position,COUNT(i.item_id),(SELECT COUNT(*) FROM item_progress p JOIN items pi ON pi.dataset_id=p.dataset_id AND pi.item_id=p.item_id WHERE p.learner_id=?1 AND p.dataset_id=d.dataset_id AND p.is_review_target=1 AND pi.is_active=1) FROM datasets d LEFT JOIN items i ON i.dataset_id=d.dataset_id AND i.is_active=1 GROUP BY d.dataset_id ORDER BY d.position,d.dataset_id")?.query_map([&self.learner],|r|Ok(DatasetSummary{dataset_id:r.get(0)?,title:r.get(1)?,position:r.get::<_,u32>(2)? as usize,question_count:r.get::<_,u32>(3)? as usize,review_target_count:r.get::<_,u32>(4)? as usize}))?.collect::<Result<Vec<_>,_>>()?;
-        tx.commit()?;
-        Ok(rows)
+        let materials = self.materials()?;
+        let mut result = Vec::new();
+        for (position, d) in materials.into_iter().enumerate() {
+            let mut targets = 0;
+            for i in &d.items {
+                if checked_progress(&self.db, &self.learner, &d.dataset_id, &i.id)?.target {
+                    targets += 1;
+                }
+            }
+            result.push(DatasetSummary {
+                dataset_id: d.dataset_id,
+                title: d.title,
+                position,
+                question_count: d.items.len(),
+                review_target_count: targets,
+            });
+        }
+        Ok(result)
     }
     pub fn status(&mut self) -> AppResult<AppStatus> {
         let datasets = self.list_datasets()?;
+        let invalid = self
+            .material_dir
+            .as_ref()
+            .map(|d| crate::managed::scan(d).map(|(_, n)| n))
+            .transpose()?
+            .unwrap_or(0);
         Ok(AppStatus {
             runtime: "desktop",
             storage: "ready",
             dataset_count: datasets.len(),
             question_count: datasets.iter().map(|d| d.question_count).sum(),
+            notice: if invalid > 0 {
+                Some(format!("관리 자료 {invalid}개를 읽지 못했어요. 다른 자료와 시험 기록은 사용할 수 있어요. data 폴더를 확인해주세요."))
+            } else {
+                None
+            },
         })
     }
     pub fn preview_candidates(&mut self, r: CandidateRequest) -> AppResult<CandidatePreview> {
         exam::validate_scope(&r.dataset_ids, &r.review_mode)?;
+        let materials = self.materials()?;
         let mut total = 0u32;
         let mut targets = 0u32;
         for id in r.dataset_ids {
-            let exists: bool = self.db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM datasets WHERE dataset_id=?1)",
-                [&id],
-                |r| r.get(0),
-            )?;
-            if !exists {
-                return Err(AppError::new(
-                    "NotFound",
-                    "선택한 자료를 찾지 못했어요.",
-                    false,
-                ));
+            let d = materials
+                .iter()
+                .find(|d| d.dataset_id == id)
+                .ok_or_else(|| {
+                    AppError::new(
+                        "DataUnavailable",
+                        "선택한 자료 파일을 읽지 못했어요.",
+                        false,
+                    )
+                })?;
+            total += d.items.len() as u32;
+            for i in &d.items {
+                if checked_progress(&self.db, &self.learner, &id, &i.id)?.target {
+                    targets += 1;
+                }
             }
-            let (n,t):(u32,u32)=self.db.query_row("SELECT COUNT(*),COALESCE(SUM(COALESCE(p.is_review_target,0)),0) FROM items i LEFT JOIN item_progress p ON p.learner_id=?1 AND p.dataset_id=i.dataset_id AND p.item_id=i.item_id WHERE i.dataset_id=?2 AND i.is_active=1",params![self.learner,id],|r|Ok((r.get(0)?,r.get(1)?)))?;
-            total = total.checked_add(n).ok_or_else(corrupt)?;
-            targets = targets.checked_add(t).ok_or_else(corrupt)?;
         }
         Ok(CandidatePreview {
             candidate_count: if r.review_mode == "wrong_only" {
@@ -145,6 +170,7 @@ impl AssessmentStore {
 
     pub fn start_exam(&mut self, request: StartExamRequest) -> AppResult<ExamSession> {
         request.validate()?;
+        let materials = self.materials()?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -163,36 +189,33 @@ impl AssessmentStore {
         let mut titles = Vec::new();
         let mut candidates = Vec::new();
         for dataset in &request.dataset_ids {
-            let title: Option<String> = tx
-                .query_row(
-                    "SELECT title FROM datasets WHERE dataset_id=?1",
-                    [dataset],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            titles.push(
-                title.ok_or_else(|| {
-                    AppError::new("NotFound", "선택한 자료를 찾지 못했어요.", false)
-                })?,
-            );
-            let mut statement=tx.prepare("SELECT i.item_id,i.question,i.type,i.criteria_json,COALESCE(p.is_review_target,0) FROM items i LEFT JOIN item_progress p ON p.learner_id=?1 AND p.dataset_id=i.dataset_id AND p.item_id=i.item_id WHERE i.dataset_id=?2 AND i.is_active=1 ORDER BY i.position,i.item_id")?;
-            let mut rows = statement.query(params![self.learner, dataset])?;
-            while let Some(row) = rows.next()? {
-                let (id, q, kind, c, target): (String, String, String, String, bool) = (
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                );
-                if !is_valid_id(&id) || is_unanswered(&q) {
-                    return Err(corrupt());
+            let d = materials
+                .iter()
+                .find(|d| &d.dataset_id == dataset)
+                .ok_or_else(|| {
+                    AppError::new(
+                        "DataUnavailable",
+                        "선택한 자료 파일을 읽지 못했어요.",
+                        false,
+                    )
+                })?;
+            titles.push(d.title.clone());
+            for i in &d.items {
+                let c = json(&i.criteria)?;
+                let kind = match i.criteria {
+                    Criteria::ShortAnswer { .. } => "short_answer",
+                    Criteria::Descriptive { .. } => "descriptive",
                 }
-                criterion(&c, &kind)?;
-                if request.review_mode != "general" {
-                    checked_progress(&tx, &self.learner, dataset, &id)?;
-                }
-                candidates.push((dataset.clone(), id, q, kind, c, target));
+                .to_string();
+                let target = checked_progress(&tx, &self.learner, dataset, &i.id)?.target;
+                candidates.push((
+                    dataset.clone(),
+                    i.id.clone(),
+                    i.question.clone(),
+                    kind,
+                    c,
+                    target,
+                ));
             }
         }
         let targets: Vec<_> = candidates.iter().map(|c| c.5).collect();

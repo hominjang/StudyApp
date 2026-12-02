@@ -56,14 +56,9 @@ impl RuntimeStore {
     forward! {
         status()->AppStatus;
         list_datasets()->Vec<DatasetSummary>;
-        preview_candidates(request:CandidateRequest)->CandidatePreview;
         start_exam(request:StartExamRequest)->ExamSession;
         exam_session(id:&str)->ExamSession;
-        save_progress(request:SubmitExamRequest)->SaveProgressResult;
         submit_exam(request:SubmitExamRequest)->ExamSession;
         complete_exam(id:&str)->ExamSession;
-        exam_result(id:&str)->ExamResult;
-        pending_exams()->Vec<RecordEntry<PendingExam>>;
-        exam_history(filter:&str)->Vec<RecordEntry<ExamHistoryRow>>;
     }
 }

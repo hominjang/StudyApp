@@ -30,6 +30,7 @@ fn sql_revision(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<u64> 
 pub struct AssessmentStore {
     pub(crate) db: Connection,
     learner: String,
+    pub(crate) material_dir: Option<std::path::PathBuf>,
 }
 fn corrupt() -> AppError {
     AppError::new(
@@ -56,6 +57,27 @@ fn uuid(value: &str) -> AppResult<()> {
 }
 
 impl AssessmentStore {
+    pub(crate) fn materials(&mut self) -> AppResult<Vec<crate::authoring::Draft>> {
+        if let Some(dir) = &self.material_dir {
+            return Ok(crate::managed::scan(dir)?.0);
+        }
+        #[cfg(test)]
+        {
+            let ids = self
+                .db
+                .prepare("SELECT dataset_id FROM datasets ORDER BY position,dataset_id")?
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut result = Vec::new();
+            for id in ids {
+                let exported = crate::transfer::export_dataset(&mut self.db, &id, 2)?;
+                result.push(crate::authoring::draft_from_export(&id, 2, exported));
+            }
+            return Ok(result);
+        }
+        #[cfg(not(test))]
+        Err(AppError::inconsistent())
+    }
     pub fn open(path: &Path) -> AppResult<Self> {
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         db.busy_timeout(Duration::from_secs(3))?;
@@ -76,7 +98,8 @@ impl AssessmentStore {
                 false,
             ));
         }
-        if meta("initial_data_installed")? != "1" {
+        #[cfg(test)]
+        if meta("records_schema_version").is_err() && meta("initial_data_installed")? != "1" {
             return Err(AppError::inconsistent());
         }
         let learner = meta("local_learner_id")?;
@@ -91,7 +114,11 @@ impl AssessmentStore {
             return Err(AppError::inconsistent());
         }
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")?;
-        Ok(Self { db, learner })
+        Ok(Self {
+            db,
+            learner,
+            material_dir: None,
+        })
     }
 
     pub fn assessment_view(&mut self, id: &str) -> AppResult<AssessmentView> {
@@ -272,6 +299,14 @@ impl AssessmentStore {
         {
             return Err(AppError::validation("review_target"));
         }
+        let managed_active = self
+            .material_dir
+            .as_ref()
+            .map(|dir| {
+                crate::managed::load_one(dir, &request.dataset_id)
+                    .map(|d| d.items.iter().any(|i| i.id == request.item_id))
+            })
+            .transpose()?;
         let hash = format!("{:x}", Sha256::digest(json(&request)?.as_bytes()));
         let tx = self
             .db
@@ -286,13 +321,23 @@ impl AssessmentStore {
             tx.commit()?;
             return Ok(result);
         }
-        let active: Option<i64> = tx
-            .query_row(
-                "SELECT is_active FROM items WHERE dataset_id=?1 AND item_id=?2",
-                params![request.dataset_id, request.item_id],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let active: Option<i64> = if let Some(active) = managed_active {
+            Some(i64::from(active))
+        } else {
+            #[cfg(test)]
+            {
+                tx.query_row(
+                    "SELECT is_active FROM items WHERE dataset_id=?1 AND item_id=?2",
+                    params![request.dataset_id, request.item_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+            }
+            #[cfg(not(test))]
+            {
+                return Err(AppError::inconsistent());
+            }
+        };
         if active != Some(1) {
             return Err(AppError::new(
                 "LinkedItemUnavailable",

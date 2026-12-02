@@ -8,14 +8,19 @@ import { ExamWorkspace, ResultWorkspace } from './features/exam/ExamWorkspace';
 import type { ExamGuard } from './features/exam/ExamWorkspace';
 import { PendingExams } from './features/exam/PendingExams';
 import { HistoryWorkspace } from './features/exam/HistoryWorkspace';
-import { ImportWorkspace } from './features/exam/ImportWorkspace';
+import { DeleteWorkspace } from './features/authoring/DeleteWorkspace';
 import { StudyWorkspace } from './features/exam/StudyWorkspace';
+import { AuthoringWorkspace } from './features/authoring/AuthoringWorkspace';
+import { AiPromptWorkspace } from './features/authoring/AiPromptWorkspace';
+import { MaterialWelcome } from './features/authoring/MaterialWelcome';
 
-type Page = 'study' | 'history' | 'import' | 'read';
+type Page = 'study' | 'history' | 'delete' | 'read' | 'author' | 'ai';
 type ReviewMode = 'general' | 'wrong_first' | 'wrong_only';
 
 export function App() {
   const [page, setPage] = useState<Page>('study');
+  const [authoringAction,setAuthoringAction]=useState<'new'|'file'|null>(null);
+  const [studyEntry,setStudyEntry]=useState<{datasetId:string;notice?:string}|null>(null);
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -49,7 +54,13 @@ export function App() {
   function navigate(next: Page) {
     if (exam || starting || resuming || assessing) return;
     if (result) { setResult(null); setRetry((value) => value + 1); }
+    setAuthoringAction(null);
+    setStudyEntry(null);
     setPage(next); setStartError(null);
+  }
+  function prepareMaterials(action:'new'|'file') {
+    if(exam||starting||resuming||assessing||!closeReady)return;
+    setAuthoringAction(action);setPage('author');setStartError(null);
   }
   async function beginExam() {
     if (startActive.current || !closeReady) return;
@@ -129,6 +140,8 @@ export function App() {
   }, [candidateKey, status?.storage, exam, result, page]);
 
   const selected = selectedIds.flatMap((id) => datasets.filter((item) => item.dataset_id === id));
+  const needsMaterials=!loading&&status?.storage==='ready'&&!connectionError&&!status.notice&&datasets.length===0;
+  const welcome=<MaterialWelcome disabled={!closeReady||starting||resuming} onCreate={()=>prepareMaterials('new')} onOpenFile={()=>prepareMaterials('file')} onAi={()=>navigate('ai')}/>;
   const candidateInfo = candidateState.key === candidateKey ? candidateState.preview : null;
   const candidateError = candidateState.key === candidateKey ? candidateState.error : null;
   const candidateLoading = selected.length > 0 && status?.storage === 'ready' && !candidateInfo && !candidateError;
@@ -154,33 +167,37 @@ export function App() {
           <span className="brand-mark" aria-hidden="true">s<span>·</span></span>
           <span>StudyApp<small>나만의 학습 공간</small></span>
         </a>
-        <div className="nav-label">WORKSPACE</div>
         <nav aria-label="주 메뉴">
+          <div className="nav-label">학습</div>
           <button disabled={!!exam || starting || resuming || assessing} className={page === 'read' ? 'nav-item active' : 'nav-item'} aria-current={page === 'read' ? 'page' : undefined} onClick={() => navigate('read')}><span aria-hidden="true">▤</span> 자료 학습</button>
           <button disabled={!!exam || starting || resuming || assessing} className={page === 'study' ? 'nav-item active' : 'nav-item'} aria-current={page === 'study' ? 'page' : undefined} onClick={() => navigate('study')}><span aria-hidden="true">▦</span> 시험 시작</button>
           <button disabled={!!exam || starting || assessing} className={page === 'history' ? 'nav-item active' : 'nav-item'} aria-current={page === 'history' ? 'page' : undefined} onClick={() => navigate('history')}><span aria-hidden="true">◷</span> 시험 기록</button>
-          <button disabled={!!exam || starting || resuming || assessing} className={page === 'import' ? 'nav-item active' : 'nav-item'} aria-current={page === 'import' ? 'page' : undefined} onClick={() => navigate('import')}><span aria-hidden="true">＋</span> 자료 추가</button>
+          <div className="nav-label">자료 관리</div>
+          <button disabled={!!exam || starting || resuming || assessing} className={page === 'author' ? 'nav-item active' : 'nav-item'} aria-current={page === 'author' ? 'page' : undefined} onClick={() => navigate('author')}><span aria-hidden="true">✎</span> 자료 작성·편집</button>
+          <button disabled={!!exam || starting || resuming || assessing} className={page === 'delete' ? 'nav-item active' : 'nav-item'} aria-current={page === 'delete' ? 'page' : undefined} onClick={() => navigate('delete')}><span aria-hidden="true">−</span> 자료 삭제</button>
+          <button disabled={!!exam || starting || resuming || assessing} className={page === 'ai' ? 'nav-item active' : 'nav-item'} aria-current={page === 'ai' ? 'page' : undefined} onClick={() => navigate('ai')}><span aria-hidden="true">✦</span> AI 문항 초안</button>
         </nav>
         <div className="sidebar-note"><span className="status-dot" /> 내 PC의 학습 공간<p>선택한 자료로 배우고,<br />나의 속도로 반복하세요.</p></div>
       </aside>
 
       <main>
-        <header className="topbar"><span>내 학습 공간 <span className="breadcrumb">/ {result ? '시험 결과' : exam ? '문제 풀이' : page === 'study' ? '시험 시작' : page === 'read' ? '자료 학습' : page === 'import' ? '자료 추가' : '시험 기록'}</span></span><span className="preview-tag">{exam ? '시험 진행 중' : status?.storage === 'ready' ? '내 PC에 저장됨' : '화면 미리보기'}</span></header>
+        <header className="topbar"><span>내 학습 공간 <span className="breadcrumb">/ {result ? '시험 결과' : exam ? '문제 풀이' : page === 'study' ? '시험 시작' : page === 'read' ? '자료 학습' : page === 'delete' ? '자료 삭제' : page === 'author' ? '자료 작성·편집' : page === 'ai' ? 'AI 문항 초안' : '시험 기록'}</span></span><span className="preview-tag">{exam ? '시험 진행 중' : status?.storage === 'ready' ? '내 PC에 저장됨' : '화면 미리보기'}</span></header>
         {closing && <div className="close-notice" role="status">최신 저장 상태를 확인한 뒤 창을 닫고 있어요…</div>}
         {closeError && <div className="error-banner" role="alert">{closeError}</div>}
         <div className="page-content" inert={closing}>
+          {status?.notice && <div className="setup-notice" role="status">{status.notice}</div>}
           {connectionError && <div className="error-banner" role="alert">{connectionError} <button onClick={() => setRetry((value) => value + 1)}>다시 확인</button></div>}
           {startError && !exam && <div role="alert" className="error-banner">{startError}</div>}
           {result ? isMixedResult(result) ? <MixedResultWorkspace result={result} onUpdate={setResult} onPrepare={prepareAgain} onHistory={() => navigate('history')} onBusy={setAssessing} guardRef={examGuard} /> : <ResultWorkspace result={result} onPrepare={prepareAgain} onHistory={() => navigate('history')} /> : exam ? <ExamWorkspace key={exam.exam_id} session={exam} guardRef={examGuard} onLeave={() => { setExam(null); setResult(null); setRetry((value) => value + 1); setPage('study'); }} onDone={(completed) => { setResult(completed); setExam(null); setRetry((value) => value + 1); }} /> : page === 'study' ? <>
-            <div className="page-heading"><div className="eyebrow">YOUR NEXT STEP</div><h1>오늘은 무엇을 배워볼까요?</h1><p>학습할 자료와 출제 방식을 선택해 나만의 시험을 준비하세요.</p></div>
+            {needsMaterials ? welcome : <div className="page-heading"><div className="eyebrow">YOUR NEXT STEP</div><h1>오늘은 무엇을 배워볼까요?</h1><p>학습할 자료와 출제 방식을 선택해 나만의 시험을 준비하세요.</p></div>}
             {setupNotice && <div className="setup-notice" role="status">{setupNotice}</div>}
             {!loading && pendingError && <div className="error-banner" role="alert">이어 풀 시험 목록을 불러오지 못했어요. {pendingError} <button onClick={() => setRetry((value) => value + 1)}>다시 확인</button></div>}
             {!loading && pendingExams.length > 0 && <PendingExams exams={pendingExams} busy={resuming || starting || !closeReady} onResume={resumeExam} />}
-            <div className="workspace-grid" aria-busy={starting || resuming} inert={starting || resuming}>
+            {!needsMaterials && <div className="workspace-grid" aria-busy={starting || resuming} inert={starting || resuming}>
               <section className="materials" aria-labelledby="materials-title">
                 <div className="section-heading"><h2 id="materials-title">학습 자료</h2><span className="subtle-tag">{loading ? '불러오는 중' : status?.storage === 'ready' ? `${datasets.length}개 자료 · ${status.question_count}문항` : '미리보기'}</span></div>
                 <p className="section-description">하나 이상의 자료를 선택해 함께 학습할 수 있어요.</p>
-                {loading ? <div className="empty-materials" role="status"><h3>학습 자료를 불러오고 있어요</h3><p>처음 실행하면 로컬 자료를 한 번 등록해요.</p></div>
+                {loading ? <div className="empty-materials" role="status"><h3>학습 자료를 불러오고 있어요</h3><p>저장된 자료 목록을 확인하고 있어요.</p></div>
                   : datasets.length > 0 ? <div className="dataset-list">{datasets.map((item) => <label key={item.dataset_id} className={selectedIds.includes(item.dataset_id) ? 'dataset-card checked' : 'dataset-card'}><input type="checkbox" checked={selectedIds.includes(item.dataset_id)} onChange={() => toggleDataset(item.dataset_id)} /><span className="dataset-card-copy"><strong>{item.title}</strong><small>{item.question_count}문항 · 오답 대상 {item.review_target_count}문항</small></span><span className="dataset-icon" aria-hidden="true">▤</span></label>)}
                     {selected.length > 0 && <section className="selected-range" aria-label="선택한 자료의 순서"><h3>선택한 범위 <span>{candidateLoading ? '확인 중…' : availableCount + '문항'}</span></h3><ol>{selected.map((item, index) => <li key={item.dataset_id}><span>{item.title}</span><button aria-label={`${item.title} 위로 이동`} disabled={index === 0} onClick={() => moveDataset(index, -1)}>↑</button><button aria-label={`${item.title} 아래로 이동`} disabled={index === selected.length - 1} onClick={() => moveDataset(index, 1)}>↓</button></li>)}</ol><p>순서대로 출제할 때 이 자료 순서를 따라요.</p></section>}
                   </div>
@@ -197,8 +214,8 @@ export function App() {
                 {startError && <div className="error-banner" role="alert">{startError} 같은 설정으로 다시 시작하면 기존 시험을 확인해요.</div>}
                 <div className="start-area"><button className="primary-button" disabled={!closeReady || starting || loading || candidateLoading || !!candidateError || !!connectionError || status?.storage !== 'ready' || selected.length === 0 || availableCount === 0 || invalidCount} onClick={beginExam}>{starting ? '시험 준비 중…' : '시험 시작'} <span aria-hidden="true">→</span></button><p>{selected.length === 0 ? '먼저 학습할 자료를 선택해주세요.' : '선택한 조건으로 새 시험을 시작해요.'}</p></div>
               </section>
-            </div>
-          </> : page === 'read' ? <StudyWorkspace ready={!loading && status?.storage === 'ready' && !connectionError} datasets={datasets} refresh={retry} onBusy={setAssessing} guardRef={examGuard} /> : page === 'import' ? <ImportWorkspace ready={status?.storage === 'ready' && !connectionError && closeReady} onBusy={setAssessing} guardRef={examGuard} onImported={(imported) => { setSelectedIds([imported.dataset_id]); setSetupNotice(imported.changed ? `자료 ${imported.question_count}문항을 저장했어요. 학습 범위를 확인하고 시험을 시작하세요.` : '현재 자료와 같아 중복 추가하지 않았어요.'); setRetry((value) => value + 1); setPage('study'); }} /> : <HistoryWorkspace ready={status?.storage === 'ready' && !connectionError} refresh={retry} filter={historyFilter} onFilter={setHistoryFilter} busy={resuming || starting || !closeReady} onOpen={resumeExam} />}
+            </div>}
+          </> : page === 'read' ? needsMaterials ? welcome : <StudyWorkspace initialDatasetId={studyEntry?.datasetId} initialNotice={studyEntry?.notice} ready={!loading && status?.storage === 'ready' && !connectionError} datasets={datasets} refresh={retry} onBusy={setAssessing} guardRef={examGuard} /> : page === 'author' ? <AuthoringWorkspace initialAction={authoringAction} ready={status?.storage === 'ready' && !connectionError && closeReady} datasets={datasets} onBusy={setAssessing} guardRef={examGuard} onImported={(imported,notice)=>{setStudyEntry({datasetId:imported.dataset_id,notice});setAuthoringAction(null);setLoading(true);setRetry(value=>value+1);setPage('read');}} /> : page === 'delete' ? <DeleteWorkspace ready={!loading && status?.storage === 'ready' && !connectionError && closeReady} datasets={datasets} onBusy={setAssessing} guardRef={examGuard} onChanged={(id)=>{setSetupNotice(null);if(id)setSelectedIds(ids=>ids.filter(value=>value!==id));setRetry(value=>value+1);}} /> : page === 'ai' ? <AiPromptWorkspace /> : <HistoryWorkspace ready={status?.storage === 'ready' && !connectionError} refresh={retry} filter={historyFilter} onFilter={setHistoryFilter} busy={resuming || starting || !closeReady} onOpen={resumeExam} />}
           <footer>한 걸음씩, 쌓이는 학습.</footer>
         </div>
       </main>

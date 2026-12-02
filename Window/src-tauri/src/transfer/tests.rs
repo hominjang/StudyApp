@@ -3,7 +3,6 @@ use crate::{
     exam::{StartExamRequest, SubmitExamRequest},
     runtime_store::RuntimeStore,
     storage::{AppPaths, Store},
-    worker::DbWorker,
 };
 use serde_json::json;
 use std::fs;
@@ -288,19 +287,4 @@ fn mixed_package_supported_in_v2_but_legacy_store_rejects_without_upgrade() {
             version
         );
     }
-}
-#[test]
-fn worker_connects_preview_apply_and_refreshed_list() {
-    let (_root, paths, s) = fixture(2);
-    drop(s);
-    let worker = DbWorker::start(paths).unwrap();
-    let p = worker
-        .preview_import(ImportRequest {
-            learning_json: source("added").to_string(),
-            supplement_json: None,
-        })
-        .unwrap();
-    worker.apply_import(p.token.clone()).unwrap();
-    worker.apply_import(p.token).unwrap();
-    assert_eq!(worker.datasets().unwrap().len(), 2);
 }

@@ -1,9 +1,12 @@
 use super::*;
+#[cfg(test)]
+use crate::exam::{self,CandidatePreview,CandidateRequest};
 use crate::{
-    exam::{self, CandidatePreview, CandidateRequest, ExamHistoryRow, PendingExam, RecordEntry},
+    exam::{ExamHistoryRow, PendingExam, RecordEntry},
     validation::is_unanswered,
 };
 
+#[cfg(test)]
 impl Store {
     pub fn preview_candidates(&mut self, request: CandidateRequest) -> AppResult<CandidatePreview> {
         exam::validate_scope(&request.dataset_ids, &request.review_mode)?;
@@ -184,7 +187,10 @@ fn history_row(
     let saved = if version == 2 {
         crate::assessment::v2_session(tx, learner_id, id)?
     } else {
-        super::exams::session(tx, learner_id, id)?
+        {
+            #[cfg(test)] {super::exams::session(tx, learner_id, id)?}
+            #[cfg(not(test))] {return Err(AppError::inconsistent());}
+        }
     };
     let counts = if version == 2 && saved.status == "completed" {
         Some(crate::assessment::history_counts(tx, learner_id, id)?)

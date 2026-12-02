@@ -4,18 +4,21 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
+#[cfg(test)]
 use std::{
-    collections::HashSet,
     fs,
     path::{Component, Path},
 };
 
+#[cfg(test)]
 #[derive(Deserialize)]
 struct Catalog {
     schema_version: String,
     datasets: Vec<CatalogEntry>,
 }
 
+#[cfg(test)]
 #[derive(Deserialize)]
 struct CatalogEntry {
     dataset_id: String,
@@ -56,6 +59,7 @@ pub struct Package {
     pub supplement: Option<Supplement>,
 }
 
+#[cfg(test)]
 fn read_json<T: serde::de::DeserializeOwned>(
     root: &Path,
     relative: &str,
@@ -196,6 +200,7 @@ pub(crate) fn validate_supplement(
     Ok(())
 }
 
+#[cfg(test)]
 pub fn load_initial(root: &Path) -> AppResult<Vec<Package>> {
     let catalog: Catalog = read_json(root, "catalog.json", "catalog")?;
     if catalog.schema_version != "1.0" || catalog.datasets.is_empty() {

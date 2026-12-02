@@ -5,6 +5,8 @@ export type AppStatus = {
   storage: 'not_initialized' | 'ready';
   dataset_count: number;
   question_count: number;
+  /** 읽지 못한 관리 자료 등의 상태 안내. */
+  notice?: string;
 };
 
 export type DatasetSummary = {

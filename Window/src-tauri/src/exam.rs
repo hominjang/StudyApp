@@ -5,6 +5,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[cfg(test)]
 pub const RULE: &str = "exact-v1";
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 

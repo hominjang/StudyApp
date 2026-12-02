@@ -1,10 +1,16 @@
 pub mod assessment;
+mod authoring;
+#[cfg(test)]
+mod db_upgrade;
 mod error;
 mod exam;
 mod import_file;
 pub mod learning_format;
+mod managed;
+#[cfg(test)]
 pub mod migration;
 mod package;
+#[cfg(test)]
 mod runtime_store;
 mod storage;
 mod study_material;
@@ -22,13 +28,9 @@ use storage::{AppPaths, AppStatus, DatasetSummary};
 use tauri::Manager;
 use worker::DbWorker;
 
-#[tauri::command]
-async fn update_study_material(
-    state: tauri::State<'_, DbWorker>,
-    request: transfer::EditMaterialRequest,
-) -> AppResult<transfer::EditMaterialResult> {
-    let worker = state.inner().clone();
-    run_db(move || worker.edit_material(request)).await
+/// CLI validation exposes counts only; application validation rules remain the single source.
+pub fn validate_managed_data(root: &std::path::Path) -> Result<(usize, usize), &'static str> {
+    managed::validate_directory(root).map_err(|_| "Managed material validation failed")
 }
 
 #[tauri::command]
@@ -52,7 +54,7 @@ async fn choose_import_file(
     {
         let owner = window.hwnd().map_err(|_| AppError::inconsistent())?.0 as isize;
         run_db(move || {
-            std::thread::spawn(move || import_file::select(owner, &kind))
+            let chosen = std::thread::spawn(move || import_file::select(owner, &kind))
                 .join()
                 .map_err(|_| {
                     AppError::new(
@@ -60,7 +62,8 @@ async fn choose_import_file(
                         "자료 선택을 완료하지 못했어요. 다시 시도해주세요.",
                         true,
                     )
-                })?
+                })??;
+            Ok(chosen.map(|(file, _)| file))
         })
         .await
     }
@@ -146,7 +149,7 @@ async fn list_exam_history(
     run_db(move || worker.exam_history(filter)).await
 }
 
-async fn run_db<T: Send + 'static>(
+pub(crate) async fn run_db<T: Send + 'static>(
     job: impl FnOnce() -> AppResult<T> + Send + 'static,
 ) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(job)
@@ -233,38 +236,29 @@ async fn list_datasets(state: tauri::State<'_, DbWorker>) -> AppResult<Vec<Datas
         .map_err(|_| AppError::new("StorageFailure", "학습 자료를 불러오지 못했어요.", true))?
 }
 
-fn app_paths(app: &tauri::App) -> AppResult<AppPaths> {
+fn app_paths(_app: &tauri::App) -> AppResult<AppPaths> {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .ok_or_else(|| {
-            AppError::new(
-                "StorageFailure",
-                "사용자 저장 위치를 확인하지 못했어요.",
-                false,
-            )
-        })?;
-    let mut db_dir = base.join("StudyApp");
-    let mut initial_dir = app
-        .path()
-        .resource_dir()
-        .map_err(|_| {
-            AppError::new(
-                "DataUnavailable",
-                "앱 자료 위치를 확인하지 못했어요.",
-                false,
-            )
-        })?
-        .join("initial-data");
-    if cfg!(debug_assertions) {
-        db_dir = std::env::var_os("STUDYAPP_DB_DIR")
-            .map(PathBuf::from)
-            .unwrap_or(db_dir);
-        initial_dir = std::env::var_os("STUDYAPP_INITIAL_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/initial-data")
-            });
-    }
+        .ok_or_else(AppError::inconsistent)?;
+    let (db_dir, initial_dir) = if cfg!(debug_assertions) {
+        let tools = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tools");
+        (
+            std::env::var_os("STUDYAPP_DB_DIR")
+                .map(PathBuf::from)
+                .unwrap_or(tools.join("records-runtime")),
+            std::env::var_os("STUDYAPP_DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data")),
+        )
+    } else {
+        let exe = std::env::current_exe().map_err(|_| AppError::inconsistent())?;
+        (
+            base.join("StudyApp"),
+            exe.parent()
+                .ok_or_else(AppError::inconsistent)?
+                .join("data"),
+        )
+    };
     Ok(AppPaths {
         db_dir,
         initial_dir,
@@ -279,11 +273,21 @@ pub fn run() {
             }
         }))
         .setup(|app| {
-            app.manage(DbWorker::start(app_paths(app)?)?);
+            let paths = app_paths(app)?;
+            app.manage(DbWorker::start(paths)?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            update_study_material,
+            authoring::commands::authoring_open_file,
+            authoring::commands::authoring_open_dataset,
+            authoring::commands::authoring_save,
+            authoring::commands::authoring_export_copy,
+            authoring::commands::authoring_read_paste,
+            authoring::commands::authoring_validate,
+            authoring::commands::authoring_preview_save,
+            authoring::commands::preview_delete_material,
+            authoring::commands::delete_material,
+            authoring::commands::study_edit_item,
             browse_study_materials,
             choose_import_file,
             preview_import,

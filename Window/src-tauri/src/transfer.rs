@@ -1,16 +1,20 @@
 //! User-selected UTF-8 JSON only. No arbitrary filesystem access or record import.
+#[cfg(test)]
 use crate::{
     error::{AppError, AppResult},
     learning_format::{self, Criteria, LearningLink, ParsedPackage},
 };
+#[cfg(test)]
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::Value;
+#[cfg(test)]
 use sha2::{Digest, Sha256};
+#[cfg(test)]
 use std::collections::{BTreeMap, HashSet};
+#[cfg(test)]
 use uuid::Uuid;
-mod edit;
-pub use edit::{EditMaterialRequest, EditMaterialResult, MaterialEditState};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,12 +42,14 @@ pub struct ImportResult {
     pub changed: bool,
     pub question_count: usize,
 }
+#[cfg(test)]
 #[derive(Serialize)]
 struct StoredItem {
     id: String,
     question: String,
     criteria: Criteria,
 }
+#[cfg(test)]
 #[derive(Serialize)]
 struct Snapshot {
     title: String,
@@ -52,17 +58,20 @@ struct Snapshot {
     supplements: BTreeMap<String, Value>,
     links: Vec<LearningLink>,
 }
+#[cfg(test)]
 struct Pending {
     preview: ImportPreview,
     revision: Option<i64>,
     desired: Snapshot,
 }
+#[cfg(test)]
 #[derive(Default)]
 pub struct ImportState {
     pending: Option<Pending>,
     applied: Option<(String, ImportResult)>,
 }
 
+#[cfg(test)]
 fn conflict() -> AppError {
     AppError::new(
         "ImportConflict",
@@ -70,12 +79,15 @@ fn conflict() -> AppError {
         false,
     )
 }
+#[cfg(test)]
 fn encode(value: &impl Serialize) -> AppResult<String> {
     serde_json::to_string(value).map_err(|_| AppError::inconsistent())
 }
+#[cfg(test)]
 fn decode<T: serde::de::DeserializeOwned>(text: &str) -> AppResult<T> {
     serde_json::from_str(text).map_err(|_| AppError::inconsistent())
 }
+#[cfg(test)]
 fn revision(db: &Connection, id: &str) -> AppResult<Option<i64>> {
     Ok(db
         .query_row(
@@ -85,6 +97,7 @@ fn revision(db: &Connection, id: &str) -> AppResult<Option<i64>> {
         )
         .optional()?)
 }
+#[cfg(test)]
 fn read_snapshot(db: &Connection, id: &str, version: u8) -> AppResult<Option<Snapshot>> {
     let info: Option<(String, Option<String>)> = db
         .query_row(
@@ -143,6 +156,7 @@ fn read_snapshot(db: &Connection, id: &str, version: u8) -> AppResult<Option<Sna
         links,
     }))
 }
+#[cfg(test)]
 fn desired(package: ParsedPackage, old: Option<&Snapshot>) -> AppResult<Snapshot> {
     let mut metadata = old.and_then(|s| s.metadata.clone());
     let mut supplements = old.map(|s| s.supplements.clone()).unwrap_or_default();
@@ -183,6 +197,7 @@ fn desired(package: ParsedPackage, old: Option<&Snapshot>) -> AppResult<Snapshot
         links,
     })
 }
+#[cfg(test)]
 impl ImportState {
     pub fn preview(
         &mut self,
@@ -283,6 +298,7 @@ impl ImportState {
         Ok(result)
     }
 }
+#[cfg(test)]
 fn write_snapshot(
     db: &Connection,
     version: u8,
@@ -334,5 +350,50 @@ fn write_snapshot(
     Ok(())
 }
 
+/// 자료 편집기의 "등록된 자료로 시작"용 묶음 전체. 사용자 기록은 담지 않는다.
+#[cfg(test)]
+pub struct DatasetExport {
+    pub title: String,
+    pub metadata: Option<Value>,
+    /// 활성 문항만, 위치 순서.
+    pub items: Vec<(String, String, Criteria)>,
+    /// 보충 행이 있는 활성 문항만(빈 payload 행 포함). 비활성 문항의 행은 DB에 그대로 둔다.
+    pub supplements: BTreeMap<String, Value>,
+    /// 저장된 연결 전체. 2.0 보충 파일은 연결 전체를 교체하므로 비활성 출발 연결도 포함한다.
+    pub links: Vec<LearningLink>,
+}
+#[cfg(test)]
+pub fn export_dataset(db: &mut Connection, id: &str, version: u8) -> AppResult<DatasetExport> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let snapshot = read_snapshot(&tx, id, version)?.ok_or_else(|| {
+        AppError::new(
+            "NotFound",
+            "등록된 자료를 찾지 못했어요. 목록을 다시 확인해주세요.",
+            false,
+        )
+    })?;
+    tx.commit()?;
+    let Snapshot {
+        title,
+        items,
+        metadata,
+        mut supplements,
+        links,
+    } = snapshot;
+    let active: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    supplements.retain(|key, _| active.contains(key.as_str()));
+    Ok(DatasetExport {
+        title,
+        metadata,
+        items: items
+            .into_iter()
+            .map(|i| (i.id, i.question, i.criteria))
+            .collect(),
+        supplements,
+        links,
+    })
+}
+#[cfg(test)]
+mod export_tests;
 #[cfg(test)]
 mod tests;

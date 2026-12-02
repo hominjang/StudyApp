@@ -2,16 +2,18 @@ use crate::assessment::{
     AddReviewRequest, AssessmentStore, AssessmentView, FoundationLink, MutationResult,
     SetAssessmentRequest,
 };
+use crate::authoring::Draft;
+use crate::authoring::{
+    files::{Opened, SaveOutcome},
+    inline::{InlineEdit, InlineResult},
+};
 use crate::exam::{CandidatePreview, CandidateRequest, ExamHistoryRow, RecordEntry};
 use crate::exam::{
     ExamResult, ExamSession, PendingExam, SaveProgressResult, StartExamRequest, SubmitExamRequest,
 };
-use crate::runtime_store::RuntimeStore;
+use crate::managed::{DeletePreview, DeleteRequest, DeleteResult, Managed};
 use crate::study_material::{StudyPage, StudyRequest};
-use crate::transfer::{
-    EditMaterialRequest, EditMaterialResult, ImportPreview, ImportRequest, ImportResult,
-    ImportState, MaterialEditState,
-};
+use crate::transfer::{ImportPreview, ImportRequest, ImportResult};
 use crate::{
     error::{AppError, AppResult},
     storage::{AppPaths, AppStatus, DatasetSummary},
@@ -19,7 +21,11 @@ use crate::{
 use std::sync::mpsc::{self, Sender};
 
 enum Job {
-    EditMaterial(EditMaterialRequest, Sender<AppResult<EditMaterialResult>>),
+    PreviewDelete(String, Sender<AppResult<DeletePreview>>),
+    DeleteMaterial(DeleteRequest, Sender<AppResult<DeleteResult>>),
+    OpenMaterial(String, Sender<AppResult<Opened>>),
+    SaveMaterial(String, Draft, Sender<AppResult<SaveOutcome>>),
+    EditItem(InlineEdit, Sender<AppResult<InlineResult>>),
     StudyMaterials(StudyRequest, Sender<AppResult<StudyPage>>),
     PreviewImport(ImportRequest, Sender<AppResult<ImportPreview>>),
     ApplyImport(String, Sender<AppResult<ImportResult>>),
@@ -43,9 +49,22 @@ enum Job {
 impl Job {
     fn fail(self, error: AppError) {
         match self {
-            Self::EditMaterial(_, reply) => {
+            Self::PreviewDelete(_, reply) => {
                 let _ = reply.send(Err(error));
             }
+            Self::DeleteMaterial(_, reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::OpenMaterial(_, reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::SaveMaterial(_, _, reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::EditItem(_, reply) => {
+                let _ = reply.send(Err(error));
+            }
+
             Self::StudyMaterials(_, reply) => {
                 let _ = reply.send(Err(error));
             }
@@ -106,69 +125,80 @@ impl DbWorker {
         std::thread::Builder::new()
             .name("studyapp-db".into())
             .spawn(move || {
-                let mut store: Option<RuntimeStore> = None;
-                let mut assessments: Option<AssessmentStore> = None;
-                let mut imports = ImportState::default();
-                let mut edits = MaterialEditState::default();
+                let mut store: Option<AssessmentStore> = None;
+                let mut managed = Managed::new(paths.initial_dir.clone());
                 while let Ok(job) = receiver.recv() {
-                    let job = match job {
-                        Job::Foundation(id, position, reply) => {
-                            let _ = reply.send(with_assessments(&mut assessments, &paths, |s| {
-                                s.foundation_links(&id, position)
-                            }));
-                            continue;
-                        }
-                        Job::Assessment(id, reply) => {
-                            let _ = reply.send(with_assessments(&mut assessments, &paths, |s| {
-                                s.assessment_view(&id)
-                            }));
-                            continue;
-                        }
-                        Job::SetAssessment(request, reply) => {
-                            let _ = reply.send(with_assessments(&mut assessments, &paths, |s| {
-                                s.set_assessment(request)
-                            }));
-                            continue;
-                        }
-                        Job::AddReview(request, reply) => {
-                            let _ = reply.send(with_assessments(&mut assessments, &paths, |s| {
-                                s.add_review(request)
-                            }));
-                            continue;
-                        }
-                        job => job,
-                    };
                     if store.is_none() {
-                        match RuntimeStore::open(&paths) {
-                            Ok(opened) => store = Some(opened),
-                            Err(error) => {
-                                job.fail(error);
+                        match AssessmentStore::initialize_records(&paths) {
+                            Ok(s) => store = Some(s),
+                            Err(e) => {
+                                job.fail(e);
                                 continue;
                             }
                         }
                     }
                     let current = store.as_mut().unwrap();
                     match job {
-                        Job::EditMaterial(request, reply) => {
-                            let (db, version) = current.transfer_connection();
-                            let _ = reply.send(edits.save(db, version, request));
+                        Job::PreviewDelete(id, reply) => {
+                            let _ = reply.send(managed.preview_delete(&id));
+                        }
+                        Job::DeleteMaterial(request, reply) => {
+                            let _ = reply.send(managed.delete(request));
+                        }
+                        Job::OpenMaterial(id, reply) => {
+                            let _ = reply.send(managed.open(&id));
+                        }
+                        Job::SaveMaterial(session, draft, reply) => {
+                            let _ = reply.send(managed.save(&session, &draft));
+                        }
+                        Job::EditItem(request, reply) => {
+                            let result = (|| {
+                                let mut opened = managed.open(&request.dataset_id)?;
+                                if crate::managed::fingerprint(&managed.root, &request.dataset_id)?
+                                    .as_deref()
+                                    != Some(&request.expected_hash)
+                                {
+                                    return Err(AppError::new(
+                                        "FileConflict",
+                                        "편집한 뒤 자료가 바뀌었어요. 다시 불러와주세요.",
+                                        false,
+                                    ));
+                                }
+                                let original = opened.draft.clone();
+                                crate::authoring::inline::apply(
+                                    &mut opened.draft,
+                                    &original,
+                                    &request,
+                                )?;
+                                let saved = managed.save(&opened.session_id, &opened.draft)?;
+                                Ok(InlineResult {
+                                    dataset_id: request.dataset_id,
+                                    file_changed: saved.status == "saved",
+                                    backups: saved.backups,
+                                })
+                            })();
+                            let _ = reply.send(result);
                         }
                         Job::StudyMaterials(request, reply) => {
-                            let _ = reply.send(current.study_materials(request));
+                            let _ = reply.send(crate::managed::browse(&managed.root, request));
                         }
                         Job::PreviewImport(request, reply) => {
-                            let (db, version) = current.transfer_connection();
-                            let _ = reply.send(imports.preview(db, version, request));
+                            let _ = reply.send(managed.preview(request));
                         }
                         Job::ApplyImport(token, reply) => {
-                            let (db, version) = current.transfer_connection();
-                            let _ = reply.send(imports.apply(db, version, &token));
+                            let _ = reply.send(managed.apply(&token));
                         }
-                        Job::Foundation(..)
-                        | Job::Assessment(..)
-                        | Job::SetAssessment(..)
-                        | Job::AddReview(..) => {
-                            unreachable!()
+                        Job::Foundation(id, position, reply) => {
+                            let _ = reply.send(current.foundation_links(&id, position));
+                        }
+                        Job::Assessment(id, reply) => {
+                            let _ = reply.send(current.assessment_view(&id));
+                        }
+                        Job::SetAssessment(request, reply) => {
+                            let _ = reply.send(current.set_assessment(request));
+                        }
+                        Job::AddReview(request, reply) => {
+                            let _ = reply.send(current.add_review(request));
                         }
                         Job::Status(reply) => {
                             let _ = reply.send(current.status());
@@ -212,12 +242,25 @@ impl DbWorker {
         Ok(Self { sender })
     }
 
+    pub fn open_material(&self, id: String) -> AppResult<Opened> {
+        self.request(|r| Job::OpenMaterial(id, r))
+    }
+    pub fn preview_delete(&self, id: String) -> AppResult<DeletePreview> {
+        self.request(|r| Job::PreviewDelete(id, r))
+    }
+    pub fn delete_material(&self, request: DeleteRequest) -> AppResult<DeleteResult> {
+        self.request(|r| Job::DeleteMaterial(request, r))
+    }
+    pub fn save_material(&self, session: String, draft: Draft) -> AppResult<SaveOutcome> {
+        self.request(|r| Job::SaveMaterial(session, draft, r))
+    }
+    pub fn edit_item(&self, request: InlineEdit) -> AppResult<InlineResult> {
+        self.request(|r| Job::EditItem(request, r))
+    }
     pub fn assessment_view(&self, id: String) -> AppResult<AssessmentView> {
         self.request(|reply| Job::Assessment(id, reply))
     }
-    pub fn edit_material(&self, request: EditMaterialRequest) -> AppResult<EditMaterialResult> {
-        self.request(|reply| Job::EditMaterial(request, reply))
-    }
+
     pub fn study_materials(&self, request: StudyRequest) -> AppResult<StudyPage> {
         self.request(|reply| Job::StudyMaterials(request, reply))
     }
@@ -295,15 +338,4 @@ fn disconnected() -> AppError {
         "저장소 연결을 확인하지 못했어요. 앱을 다시 실행해주세요.",
         true,
     )
-}
-
-fn with_assessments<T>(
-    store: &mut Option<AssessmentStore>,
-    paths: &AppPaths,
-    job: impl FnOnce(&mut AssessmentStore) -> AppResult<T>,
-) -> AppResult<T> {
-    if store.is_none() {
-        *store = Some(AssessmentStore::open(&paths.db_dir.join("study.db"))?);
-    }
-    job(store.as_mut().unwrap())
 }
