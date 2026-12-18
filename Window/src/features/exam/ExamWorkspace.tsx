@@ -24,9 +24,45 @@ export function ExamWorkspace({ session, onDone, onLeave, guardRef }: Props) {
   const operation = useRef<Promise<void> | null>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
-  const confirmationButton = useRef<HTMLButtonElement>(null);
+  const answerField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const focusNextAnswer = useRef(false);
+  const confirmationSource = useRef<HTMLElement | null>(null);
   const unanswered = responses.flatMap((text, index) => isUnanswered(text) ? [index + 1] : []);
   const item = session.items[position];
+  const isLast = position === session.items.length - 1;
+
+  function openConfirmation(source: HTMLElement | null) {
+    confirmationSource.current = source;
+    setConfirm(true);
+  }
+
+  function closeConfirmation() {
+    setConfirm(false);
+  }
+
+  function advanceFromAnswer(answer: string) {
+    if (busy || confirm || active.current || progress.latest.current.current_position !== position) return;
+    if (isLast) {
+      progress.move(position, answer);
+      openConfirmation(answerField.current);
+    } else {
+      focusNextAnswer.current = true;
+      progress.move(position + 1, answer);
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (focusNextAnswer.current) {
+      focusNextAnswer.current = false;
+      answerField.current?.focus();
+    }
+  }, [position]);
+
+  useLayoutEffect(() => {
+    if (confirm) return;
+    if (phase === 'editing') confirmationSource.current?.focus();
+    confirmationSource.current = null;
+  }, [confirm, phase]);
 
   function finish() {
     if (active.current) return operation.current ?? Promise.resolve();
@@ -112,25 +148,28 @@ export function ExamWorkspace({ session, onDone, onLeave, guardRef }: Props) {
         <div className="section-heading"><span className="subtle-tag">문제 {position + 1} / {session.items.length}</span><span className="step-label">{responses.length - unanswered.length}문항 응답</span></div>
         <h2 id="question-heading" className="exam-question">{item.question}</h2>
         <label className="answer-label" htmlFor="exam-answer">내 답변</label>
-        <AnswerInput key={position} mode={item.item_type} initialValue={item.response_text} value={responses[position]} disabled={busy} onChange={progress.answer} />
+        <AnswerInput key={position} mode={item.item_type} initialValue={item.response_text} value={responses[position]} disabled={busy || confirm}
+          onChange={progress.answer} onAdvance={advanceFromAnswer} inputRef={(input) => { answerField.current = input; }} />
         <p className="exam-note">{item.item_type === 'descriptive' ? '내 말로 설명해주세요. 전체 제출 후 참고 답안과 비교해 직접 평가해요.' : '정답과 허용 표기에 정확히 맞춰 답해주세요. 정답은 전체 제출 후 공개돼요.'}</p>
-        <div className="exam-actions"><button className="secondary-button" disabled={busy || position === 0} onClick={() => progress.move(position - 1)}>이전 문제</button><button className="secondary-button" disabled={busy || position === session.items.length - 1} onClick={() => progress.move(position + 1)}>다음 문제</button></div>
+        <p className="exam-note"><kbd>{item.item_type === 'descriptive' ? 'Ctrl+Enter' : 'Enter'}</kbd> {isLast ? '제출 확인' : '다음 문제'}</p>
+        <div className="exam-actions"><button className="secondary-button" disabled={busy || position === 0} onClick={() => progress.move(position - 1)}>이전 문제</button><button className="secondary-button" disabled={busy || isLast} onClick={() => progress.move(position + 1)}>다음 문제</button></div>
       </section>
       <aside className="exam-panel question-navigation" aria-label="문항 이동">
         <h2>문항 목록</h2><p className="exam-note">번호를 눌러 이동할 수 있어요.</p>
         <div className="question-numbers">{session.items.map((_, index) => <button key={index} disabled={busy} aria-label={`${index + 1}번 문제${isUnanswered(responses[index]) ? ', 미응답' : ', 응답함'}`} aria-current={position === index ? 'step' : undefined}
           className={`${position === index ? 'current' : ''} ${isUnanswered(responses[index]) ? '' : 'answered'}`} onClick={() => progress.move(index)}>{index + 1}</button>)}</div>
         <p className="exam-note">답변과 위치를 자동 저장해요. 저장 후 나가면 이어 풀 수 있어요. 강제 종료 시에는 마지막 저장까지만 복원돼요.</p>
-        <button ref={confirmationButton} disabled={busy} className="primary-button" onClick={() => setConfirm(true)}>제출 확인</button>
+        <button disabled={busy} className="primary-button" onClick={(event) => openConfirmation(event.currentTarget)}>제출 확인</button>
         <button disabled={busy} className="secondary-button leave-exam" onClick={saveAndLeave}>저장 후 나가기</button>
       </aside>
     </div>
     {confirm && <div className="dialog-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="submit-title" aria-describedby="submit-description" className="confirm-dialog" onKeyDown={(event) => {
-      if (event.key === 'Escape') { setConfirm(false); confirmationButton.current?.focus(); }
+      if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      if (event.key === 'Escape') closeConfirmation();
       if (event.key === 'Tab') { const buttons = event.currentTarget.querySelectorAll('button'); const first = buttons[0]; const last = buttons[buttons.length - 1]; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } }
     }}><h2 id="submit-title">모든 답변을 제출할까요?</h2><p id="submit-description">전체 {session.items.length}문항 중 {responses.length - unanswered.length}문항에 응답했어요. 최종 제출하면 답변을 수정할 수 없어요.</p>
       {unanswered.length > 0 && <div className="unanswered-warning"><strong>미응답 {unanswered.length}문항</strong><p className="unanswered-numbers">{unanswered.join(', ')}번</p><p>그대로 제출하면 미응답은 오답으로 기록돼요.</p></div>}
-      <div className="exam-actions"><button autoFocus className="secondary-button" onClick={() => { setConfirm(false); confirmationButton.current?.focus(); }}>답변으로 돌아가기</button><button className="primary-button" onClick={finish}>최종 제출</button></div>
+      <div className="exam-actions"><button autoFocus className="secondary-button" onClick={closeConfirmation}>답변으로 돌아가기</button><button className="primary-button" onClick={finish}>최종 제출</button></div>
     </section></div>}
   </>;
 }

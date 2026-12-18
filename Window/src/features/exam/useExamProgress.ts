@@ -25,9 +25,11 @@ export function useExamProgress(session: ExamSession) {
     const previous = latest.current;
     update({ ...previous, revision: previous.revision + 1, responses: previous.responses.map((value, index) => index === previous.current_position ? text : value) });
   }
-  function move(position: number) {
+  function move(position: number, currentAnswer?: string) {
     const previous = latest.current;
-    update({ ...previous, revision: previous.revision + 1, current_position: position }, true);
+    const responses = currentAnswer === undefined ? previous.responses
+      : previous.responses.map((value, index) => index === previous.current_position ? currentAnswer : value);
+    update({ ...previous, revision: previous.revision + 1, current_position: position, responses }, true);
   }
   function snapshot() { return { ...latest.current, responses: [...latest.current.responses] }; }
   return { draft, latest, saveState, coordinator, answer, move, snapshot };

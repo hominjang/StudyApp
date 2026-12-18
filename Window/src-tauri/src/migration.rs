@@ -261,6 +261,7 @@ pub(crate) fn migrate_copy(db: &mut Connection) -> AppResult<MigrationReport> {
             StartExamRequest {
                 exam_id: id.clone(),
                 dataset_ids: scope.clone(),
+                category_filters: Default::default(),
                 count: if count_mode == "count" {
                     Some(count)
                 } else {

@@ -32,11 +32,12 @@ export function AuthoringStart({ view, datasets, disabled, paste, onExisting, on
   </section>;
 }
 
-export function AuthoringActions({ canSave, busy, onSave, onClose }: {
-  canSave: boolean; busy: boolean; onSave: () => void; onClose: () => void;
+export function AuthoringActions({ canSave, busy, onSave, onSaveAndStudy, onClose }: {
+  canSave: boolean; busy: boolean; onSave: () => void; onSaveAndStudy: () => void; onClose: () => void;
 }) {
   return <div className="author-editor-actions" aria-label="편집 동작">
-    <button className="primary-button author-action-button" disabled={!canSave || busy} onClick={onSave}>저장</button>
+    <button className="primary-button author-action-button" disabled={!canSave || busy} onClick={onSave}>임시 저장</button>
+    <button className="secondary-button author-action-button" disabled={!canSave || busy} onClick={onSaveAndStudy}>저장 후 학습하기</button>
     <button className="secondary-button author-action-button" disabled={busy} onClick={onClose}>편집 닫기</button>
   </div>;
 }

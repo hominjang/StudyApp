@@ -92,6 +92,7 @@ fn request() -> StartExamRequest {
     StartExamRequest {
         exam_id: Uuid::new_v4().to_string(),
         dataset_ids: vec!["fixture-a".into()],
+        category_filters: Default::default(),
         count_mode: "count".into(),
         count: Some(1),
         order_mode: "ordered".into(),

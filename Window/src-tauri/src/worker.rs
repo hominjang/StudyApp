@@ -18,7 +18,10 @@ use crate::{
     error::{AppError, AppResult},
     storage::{AppPaths, AppStatus, DatasetSummary},
 };
-use std::sync::mpsc::{self, Sender};
+use std::{
+    path::PathBuf,
+    sync::mpsc::{self, Sender},
+};
 
 enum Job {
     PreviewDelete(String, Sender<AppResult<DeletePreview>>),
@@ -120,7 +123,7 @@ pub struct DbWorker {
 }
 
 impl DbWorker {
-    pub fn start(paths: AppPaths) -> AppResult<Self> {
+    pub fn start(paths: AppPaths, previous_records_dir: Option<PathBuf>) -> AppResult<Self> {
         let (sender, receiver) = mpsc::channel::<Job>();
         std::thread::Builder::new()
             .name("studyapp-db".into())
@@ -129,7 +132,10 @@ impl DbWorker {
                 let mut managed = Managed::new(paths.initial_dir.clone());
                 while let Ok(job) = receiver.recv() {
                     if store.is_none() {
-                        match AssessmentStore::initialize_records(&paths) {
+                        match AssessmentStore::initialize_records(
+                            &paths,
+                            previous_records_dir.as_deref(),
+                        ) {
                             Ok(s) => store = Some(s),
                             Err(e) => {
                                 job.fail(e);

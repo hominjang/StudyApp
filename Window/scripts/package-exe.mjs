@@ -69,6 +69,7 @@ if (checkOnly) {
   const output = resolve(artifacts, `StudyApp-${version}-windows-x64-${stamp}`);
   await mkdir(output);
   await mkdir(resolve(output, 'data'));
+  await mkdir(resolve(output, 'records'));
   const manifest = { version, target: 'windows-x64', created_at: new Date().toISOString(), files: [] };
   for (const file of [{ from: executable, name: 'StudyApp.exe' }, ...files]) {
     const to = resolve(output, file.name);
@@ -81,15 +82,16 @@ if (checkOnly) {
   await writeFile(resolve(output, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
   await writeFile(resolve(output, '실행안내.txt'), [
     'StudyApp.exe를 더블클릭하면 실행합니다. 개발 서버나 Node/Rust 설치는 필요하지 않습니다.',
-    'data 폴더와 실행 파일을 함께 보관하고 이동해주세요. 쓰기 가능한 폴더에 압축을 풀어 사용합니다.',
+    '실행 파일과 data, records 폴더를 함께 보관하고 이동해주세요. 쓰기 가능한 폴더에 압축을 풀어 사용합니다.',
     '기본 배포에는 자료가 없습니다. 첫 화면에서 새로 만들기 또는 JSON 불러오기를 선택해 시작하세요.',
-    '학습 자료 원본: data/<자료 ID>/learning.json + supplement.json. 시험 기록: %LOCALAPPDATA%\\StudyApp\\learning-records.db.',
+    '학습 자료 원본: data/<자료 ID>/learning.json + supplement.json. 시험 기록: records/learning-records.db.',
+    'records에 기록이 없으면 %LOCALAPPDATA%\\StudyApp\\learning-records.db를 처음 한 번 복사합니다. 원본과 이미 있는 휴대용 기록은 각각 보존합니다.',
     '기존 study.db와 initial-data는 읽거나 자동으로 이전하지 않습니다.',
     '자료 작성·편집에서 새 문항 작성·수정·JSON 불러오기를 모두 처리하며 관리 data 폴더에 저장합니다.',
     '자료 삭제는 확인한 자료 파일과 백업을 지우며 기존 시험·학습 기록은 보존합니다.',
     '자료 학습의 학습 옵션에서 답 블러를 켜고, 가려진 답을 클릭해 확인할 수 있습니다.',
     '자료 학습의 수정은 관리 JSON을 바로 고칩니다. 이전 파일은 해당 자료의 version 폴더에 백업합니다.',
-    '업데이트할 때 기존 data를 덮어쓰지 마세요. 새 실행 파일로 교체하고 사용자 data 폴더를 유지하세요.',
+    '업데이트할 때 앱을 종료하고 새 실행 파일로 교체하세요. 새 폴더를 사용한다면 실행 전에 기존 data와 records 폴더를 함께 복사하세요.',
     '같은 자료 ID의 갱신은 전체 목록 교체입니다. 기존 시험 스냅샷과 사용자 기록은 유지됩니다.',
     '기존 앱을 종료한 뒤 새 앱을 실행해주세요. 화면 조작과 실제 전원 차단 복구는 별도 확인 대상입니다.',
     'Microsoft Edge WebView2 Runtime이 설치된 Windows x64 환경이 필요합니다.',

@@ -20,11 +20,38 @@ export function addItem(draft: Draft, kind: ItemKind): Draft {
   return { ...draft, items: [...draft.items, newItem(kind)] };
 }
 export function moveItem(draft: Draft, index: number, delta: number): Draft {
-  const next = index + delta;
-  if (next < 0 || next >= draft.items.length) return draft;
+  return moveItemTo(draft, index, index + delta);
+}
+/** 지정한 위치에 끼워 넣고 사이 문항은 한 칸씩 민다. ID·연결·문항 내용은 바꾸지 않는다. */
+export function moveItemTo(draft: Draft, index: number, target: number): Draft {
+  if (![index, target].every(value => Number.isInteger(value) && value >= 0 && value < draft.items.length) || index === target) return draft;
   const items = [...draft.items];
-  [items[index], items[next]] = [items[next], items[index]];
+  const [item] = items.splice(index, 1);
+  items.splice(target, 0, item);
   return { ...draft, items };
+}
+
+const structural = (value: unknown): string => JSON.stringify(value, (_key, entry) =>
+  entry && typeof entry === 'object' && !Array.isArray(entry)
+    ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b))) : entry);
+export type ItemChange = { added: boolean; modified: boolean; moved: boolean };
+/** 편집 시작/마지막 저장 상태와 비교한다. 표시 전용이며 JSON에는 저장하지 않는다. */
+export function itemChanges(draft: Draft, baseline: Draft | null): Map<string, ItemChange> {
+  const previous = new Map(baseline?.items.map((item, index) => [item.id, { item, index }]));
+  const groupLinks = (source: Draft | null) => {
+    const grouped = new Map<string, LearningLink[]>();
+    for (const link of source?.learning_links ?? []) {
+      const links = grouped.get(link.item_id) ?? [];
+      links.push(link); grouped.set(link.item_id, links);
+    }
+    return grouped;
+  };
+  const currentLinks = groupLinks(draft), previousLinks = groupLinks(baseline);
+  return new Map(draft.items.map((item, index) => {
+    const old = previous.get(item.id);
+    return [item.id, { added: !old, moved: !!old && old.index !== index,
+      modified: !!old && (structural(item) !== structural(old.item) || structural(currentLinks.get(item.id) ?? []) !== structural(previousLinks.get(item.id) ?? [])) }];
+  }));
 }
 /** 문항 삭제는 그 문항에서 출발하는 연결도 지운다(명시적 변경). 다른 문항의 연결은 그대로 두고 검증이 알려 준다. */
 export function removeItem(draft: Draft, index: number): Draft {

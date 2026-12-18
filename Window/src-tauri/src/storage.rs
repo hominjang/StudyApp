@@ -23,6 +23,15 @@ pub struct AppPaths {
     pub initial_dir: PathBuf,
 }
 
+impl AppPaths {
+    pub fn portable(directory: &std::path::Path) -> Self {
+        Self {
+            db_dir: directory.join("records"),
+            initial_dir: directory.join("data"),
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub struct DatasetSummary {
     pub dataset_id: String,
@@ -30,6 +39,13 @@ pub struct DatasetSummary {
     pub position: usize,
     pub question_count: usize,
     pub review_target_count: usize,
+    pub categories: Vec<CategorySummary>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct CategorySummary {
+    pub category: crate::exam::ExamCategory,
+    pub question_count: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -314,6 +330,7 @@ impl Store {
                         position: row.get::<_, u32>(2)? as usize,
                         question_count: row.get::<_, u32>(3)? as usize,
                         review_target_count: row.get::<_, u32>(4)? as usize,
+                        categories: Vec::new(),
                     })
                 })?
                 .collect::<Result<Vec<_>, _>>()?;

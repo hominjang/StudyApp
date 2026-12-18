@@ -515,19 +515,28 @@ footer {
 
 
 .dataset-list { display: grid; gap: 13px; }
-.dataset-card { display: flex; align-items: center; gap: 14px; padding: 22px 20px; border: 1px solid var(--border); background: white; border-radius: 12px; cursor: pointer; }
+.dataset-card { padding: 16px 20px; border: 1px solid var(--border); background: white; border-radius: 12px; }
 .dataset-card.checked { background: #f2f8f4; border-color: #86b39a; }
-.dataset-card input { accent-color: var(--accent); width: 17px; height: 17px; flex-shrink: 0; }
+.dataset-card input, .dataset-select-all input { accent-color: var(--accent); width: 17px; height: 17px; flex-shrink: 0; }
+.dataset-card-header, .dataset-card-select, .dataset-select-all { display: flex; align-items: center; gap: 10px; }
+.dataset-card-header { flex-wrap: wrap; }
+.dataset-card-select { flex: 1 1 150px; min-width: 0; cursor: pointer; }
+.dataset-select-all { width: fit-content; font-size: 13px; cursor: pointer; }
 .dataset-card-copy { flex: 1; min-width: 0; }
-.dataset-card-copy strong { display: block; font-size: 14px; }
+.dataset-card-copy strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
 .dataset-card-copy small { display: block; color: #86978c; font-size: 11px; margin-top: 5px; }
-.dataset-icon { font-size: 24px; color: #93b29e; }
+.dataset-expand { border: 1px solid var(--border); border-radius: 8px; background: white; padding: 6px 9px; color: var(--accent); font-size: 12px; white-space: nowrap; }
+.dataset-categories { list-style: none; margin: 12px 0 0; padding: 8px 0 0; border-top: 1px solid var(--border); }
+.dataset-categories label { display: flex; align-items: center; gap: 8px; min-height: 34px; cursor: pointer; font-size: 13px; }
+.dataset-categories span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dataset-categories small { white-space: nowrap; }
 .selected-range { padding: 20px; border: 1px solid var(--border); background: white; border-radius: 12px; margin-top: 8px; }
 .selected-range h3 { font-size: 12px; margin: 0 0 14px; display: flex; justify-content: space-between; }
 .selected-range h3 span { color: var(--accent); }
 .selected-range ol { list-style-position: inside; margin: 0; padding: 0; }
 .selected-range li { display: flex; align-items: center; gap: 5px; margin-top: 9px; font-size: 11px; color: #6e8174; }
 .selected-range li span { flex: 1; }
+.selected-range li small { display: block; margin-top: 3px; overflow-wrap: anywhere; }
 .selected-range button { border: 1px solid #e1e8e3; background: #f8fbf9; border-radius: 5px; padding: 3px 8px; }
 .selected-range button:disabled { opacity: .3; }
 .selected-range p, .candidate-summary { color: #8a9a8f; font-size: 10px; margin: 17px 0 0; }
@@ -661,6 +670,11 @@ footer {
 .author-item { border: 1px solid var(--border); border-radius: 12px; padding: 20px 24px; min-width: 0; }
 .author-item-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
 .author-item-heading h2 { margin: 0; font-size: 18px; }
+.author-change-tags { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.author-change-tag { padding: 2px 7px; border-radius: 5px; font-size: 12px; font-weight: 600; line-height: 1.5; }
+.author-change-tag.added { color: #236146; background: #e6f4eb; }
+.author-change-tag.modified { color: #7d4e0b; background: #fff0d7; }
+.author-change-tag.moved { color: #315886; background: #eaf1fb; }
 .author-type, .author-list { border: 0; padding: 0; margin: 12px 0; }
 .author-type legend, .author-list legend { font-weight: 600; }
 .author-type label { margin-right: 18px; }
@@ -671,6 +685,8 @@ footer {
 .author-links { padding-left: 18px; }
 .author-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0; }
 .author-item-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.author-move-control { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; width: 100%; margin-bottom: 4px; }
+.author-move-control input { width: 120px; }
 .author-issues { border: 1px solid #f0c9c0; background: #fdf4f2; border-radius: 12px; padding: 12px 18px; margin-bottom: 16px; }
 .author-dialog { border: 1px solid #b8cfbf; background: #f3f8f4; border-radius: 12px; padding: 20px 24px; margin-bottom: 16px; }
 .author-dialog h2 { margin-top: 0; font-size: 18px; }
@@ -678,6 +694,10 @@ footer {
 .sidebar nav .nav-label:not(:first-child) { margin-top: 18px; }
 .author-workspace .primary-button, .import-workspace .primary-button { width: auto; min-width: 120px; }
 .author-workspace > .author-toolbar { border-bottom: 0; border-top: 1px solid var(--border); margin: 20px 0 0; padding: 16px 0 0; }
+.author-toolbar-info { flex: 1 1 160px; min-width: 0; }
+.author-save-status { margin: 0; font-size: 13px; }
+.author-save-status:not(:empty) { margin-top: 6px; }
+.author-save-confirmed { color: #365c46; font-weight: 600; }
 .author-note { display: block; color: #5b6772; margin-bottom: 8px; }
 .author-oneline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 8px 0 0; }
 .import-counts { color: #5b6772; font-size: 12px; }
@@ -690,7 +710,7 @@ footer {
 .author-dataset-list { list-style: none; display: grid; gap: 12px; padding: 0; margin: 20px 0; }
 .author-dataset-list .author-entry { min-height: 80px; padding: 16px 20px; }
 .author-editor-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.author-workspace .author-editor-actions .author-action-button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 128px; min-width: 128px; height: 42px; min-height: 42px; padding: 0 16px; margin: 0; border-radius: 8px; font-size: 14px; line-height: 1.5; }
+.author-workspace .author-editor-actions .author-action-button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 160px; min-width: 160px; height: 42px; min-height: 42px; padding: 0 16px; margin: 0; border-radius: 8px; font-size: 14px; line-height: 1.5; white-space: nowrap; }
 .ai-prompt-steps { padding-left: 24px; line-height: 1.8; }
 .ai-prompt-workspace details { margin-top: 22px; }
 .ai-prompt-workspace summary { cursor: pointer; font-weight: 600; }

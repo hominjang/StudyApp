@@ -2,39 +2,91 @@ use super::*;
 #[cfg(test)]
 use crate::learning_format::{load_catalog, ParsedPackage};
 use crate::storage::AppPaths;
+use rusqlite::backup::{Backup, StepResult};
 use std::fs;
 
+const RECORDS_FILE: &str = "learning-records.db";
+
 impl AssessmentStore {
-    /// Fresh installations only. Existing files are opened, never replaced or upgraded here.
-    pub fn initialize_records(paths: &AppPaths) -> AppResult<Self> {
-        let path = paths.db_dir.join("learning-records.db");
-        fs::create_dir_all(&paths.db_dir)?;
-        if !path.exists() {
+    pub fn initialize_records(paths: &AppPaths, previous_dir: Option<&Path>) -> AppResult<Self> {
+        let path = paths.db_dir.join(RECORDS_FILE);
+        if !path.try_exists()? {
+            let previous = previous_dir.map(|dir| dir.join(RECORDS_FILE));
+            let previously_saved = match previous.as_deref() {
+                Some(source) if source.try_exists()? => Some(source),
+                _ => None,
+            };
+            fs::create_dir_all(&paths.db_dir)?;
             let temp = tempfile::NamedTempFile::new_in(&paths.db_dir)?;
-            let db = Connection::open(temp.path())?;
-            db.execute_batch(include_str!("../../migrations/R001_Records.sql"))?;
-            let learner = Uuid::new_v4().to_string();
-            db.execute(
-                "INSERT INTO learners VALUES (?1,?2)",
-                params![learner, Utc::now().to_rfc3339()],
-            )?;
-            for (key, value) in [
-                ("application_id", "StudyApp"),
-                ("db_schema_version", "2"),
-                ("records_schema_version", "1"),
-                ("local_learner_id", learner.as_str()),
-            ] {
-                db.execute(
-                    "INSERT INTO app_metadata VALUES (?1,?2)",
-                    params![key, value],
-                )?;
+            if let Some(source) = previously_saved {
+                Self::copy_previous_records(source, temp.path()).map_err(|_| {
+                    AppError::new(
+                        "RecordsCopyFailed",
+                        "이전 시험 기록을 옮기지 못했어요. 이전 앱을 닫고 records 폴더의 쓰기 권한과 원본 파일을 확인한 뒤 다시 시도해주세요.",
+                        true,
+                    )
+                })?;
+            } else {
+                Self::create_records(temp.path())?;
             }
-            drop(db);
             temp.as_file().sync_all()?;
             temp.persist_noclobber(&path)
                 .map_err(|_| AppError::inconsistent())?;
         }
-        let mut store = Self::open(&path)?;
+        let mut store = Self::open_records(&path)?;
+        store.material_dir = Some(paths.initial_dir.clone());
+        Ok(store)
+    }
+
+    fn create_records(path: &Path) -> AppResult<()> {
+        let db = Connection::open(path)?;
+        db.execute_batch(include_str!("../../migrations/R001_Records.sql"))?;
+        let learner = Uuid::new_v4().to_string();
+        db.execute(
+            "INSERT INTO learners VALUES (?1,?2)",
+            params![learner, Utc::now().to_rfc3339()],
+        )?;
+        for (key, value) in [
+            ("application_id", "StudyApp"),
+            ("db_schema_version", "2"),
+            ("records_schema_version", "1"),
+            ("local_learner_id", learner.as_str()),
+        ] {
+            db.execute(
+                "INSERT INTO app_metadata VALUES (?1,?2)",
+                params![key, value],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn copy_previous_records(source: &Path, destination: &Path) -> AppResult<()> {
+        let original = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        original.busy_timeout(Duration::from_secs(3))?;
+        let mut copy = Connection::open(destination)?;
+        if Backup::new(&original, &mut copy)?.step(-1)? != StepResult::Done {
+            return Err(AppError::inconsistent());
+        }
+        copy.execute_batch("PRAGMA journal_mode=DELETE;")?;
+        copy.close().map_err(|(_, error)| error)?;
+
+        let verified = Self::open_records(destination)?;
+        if verified
+            .db
+            .query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))?
+            != "ok"
+            || verified
+                .db
+                .prepare("PRAGMA foreign_key_check")?
+                .exists([])?
+        {
+            return Err(AppError::inconsistent());
+        }
+        Ok(())
+    }
+
+    fn open_records(path: &Path) -> AppResult<Self> {
+        let store = Self::open(path)?;
         let schema: String = store.db.query_row(
             "SELECT value FROM app_metadata WHERE key='records_schema_version'",
             [],
@@ -43,7 +95,6 @@ impl AssessmentStore {
         if schema != "1" {
             return Err(AppError::inconsistent());
         }
-        store.material_dir = Some(paths.initial_dir.clone());
         Ok(store)
     }
     #[cfg(test)]

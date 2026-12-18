@@ -10,7 +10,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 // 직접 만든 가상 초안만 사용한다. 브라우저·DB·파일을 열지 않는다.
-async function load(relative) {
+async function load(relative, overrides = {}) {
   const entry = fileURLToPath(new URL(`../src/${relative}`, import.meta.url));
   const output = await build({ configFile: false, plugins: [react()], logLevel: 'silent', build: {
     write: false, minify: false, lib: { entry, formats: ['cjs'] },
@@ -18,7 +18,9 @@ async function load(relative) {
   } });
   const compiled = (Array.isArray(output) ? output : [output]).flatMap((bundle) => bundle.output).find((item) => item.type === 'chunk').code;
   const module = { exports: {} };
-  runInNewContext(compiled, { module, exports: module.exports, require: createRequire(import.meta.url), crypto: globalThis.crypto });
+  const require = createRequire(import.meta.url);
+  runInNewContext(compiled, { module, exports: module.exports, require: name => overrides[name] ?? require(name), crypto: globalThis.crypto,
+    setTimeout: () => 0, clearTimeout() {} });
   return module.exports;
 }
 const draft = await load('features/authoring/draft.ts');
@@ -94,6 +96,16 @@ test('편집기는 자료명·질문·정답 중심으로 표시하고 ID를 드
   assert.match(html, /aria-invalid="true"/);
 });
 
+test('문항 목록과 문제 영역에 변경 태그와 번호 이동 입력을 표시한다', () => {
+  const baseline=sample();const changed={...baseline,items:[{...baseline.items[0],question:'Synthetic changed'},...baseline.items.slice(1),short('new')]};
+  const html=renderToStaticMarkup(createElement(DraftEditor,{draft:changed,baseline,report:null,persisted:new Set(['a','b']),onChange(){}}));
+  assert.equal((html.match(/class="author-change-tag modified"/g)||[]).length,2);
+  assert.match(html,/class="author-change-tag added"/);assert.match(html,/이동할 문항 번호/);assert.match(html,/해당 번호로 이동/);
+  assert.match(html,/type="number" min="1" max="3" step="1"/);
+  const saved=renderToStaticMarkup(createElement(DraftEditor,{draft:changed,baseline:changed,report:null,persisted:new Set(),onChange(){}}));
+  assert.doesNotMatch(saved,/class="author-change-tag (added|modified|moved)"/);
+});
+
 test('작성·편집 시작 화면과 학습/자료 관리 메뉴 묶음', () => {
   const html = renderToStaticMarkup(createElement(AuthoringWorkspace, { ready: false, datasets: [], onBusy() {}, guardRef: { current: null }, onImported() {} }));
   for (const text of ['기존 자료 편집', '새로 만들기', 'JSON 불러오기', 'JSON 직접 입력']) assert.ok(html.includes(text), text);
@@ -153,12 +165,14 @@ test('JSON 직접 입력은 별도 화면에서 원문을 유지하고 준비되
   const buttons=elements(tree).filter(e=>e.type==='button');buttons[0].props.onClick();assert.equal(read,1);
   assert.ok(elements(AuthoringStart({...props,paste:{learning:'',supplement:''}})).find(e=>e.type==='button').props.disabled);
 });
-test('편집 하단에는 저장·편집 닫기 두 동작만 있고 처리 중에는 둘 다 잠긴다', () => {
-  const calls=[];const props={canSave:true,busy:false,onSave:()=>calls.push('save'),onClose:()=>calls.push('close')};
+test('편집 하단은 임시 저장·저장 후 학습하기·편집 닫기를 분리하고 처리 중에는 모두 잠긴다', () => {
+  const calls=[];const props={canSave:true,busy:false,onSave:()=>calls.push('save'),onSaveAndStudy:()=>calls.push('study'),onClose:()=>calls.push('close')};
   const tree=AuthoringActions(props);const buttons=elements(tree).filter(e=>e.type==='button');
-  assert.deepEqual(buttons.map(b=>b.props.children),['저장','편집 닫기']);
-  buttons.forEach(b=>b.props.onClick());assert.deepEqual(calls,['save','close']);
+  assert.deepEqual(buttons.map(b=>b.props.children),['임시 저장','저장 후 학습하기','편집 닫기']);
+  buttons.forEach(b=>b.props.onClick());assert.deepEqual(calls,['save','study','close']);
   assert.ok(elements(AuthoringActions({...props,busy:true})).filter(e=>e.type==='button').every(b=>b.props.disabled));
+  const invalid=elements(AuthoringActions({...props,canSave:false})).filter(e=>e.type==='button');
+  assert.ok(invalid[0].props.disabled&&invalid[1].props.disabled&&!invalid[2].props.disabled);
 });
 test('AI 안내는 별도 화면에서 외부 도구 사용과 초안 검토·복사를 안내한다', () => {
   const html=renderToStaticMarkup(createElement(AiPromptWorkspace));

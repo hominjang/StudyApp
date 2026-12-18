@@ -3,7 +3,9 @@ import type { ExamOutcome } from './bridge/outcome';
 import { MixedResultWorkspace } from './features/exam/MixedResultWorkspace';
 import { useEffect, useRef, useState } from 'react';
 import { describeError, getAppStatus, listDatasets, startExam, listPendingExams, getExamSession, watchCloseRequest, previewCandidates } from './bridge/desktop';
-import type { AppStatus, DatasetSummary, ExamSession, StartExamRequest, PendingExam, CandidatePreview, HistoryFilter } from './bridge/desktop';
+import type { AppStatus, DatasetSummary, ExamCategory, ExamSession, StartExamRequest, PendingExam, CandidatePreview, HistoryFilter } from './bridge/desktop';
+import { categoryKey, categoryLabel, DatasetScopeCard } from './features/exam/DatasetScopeCard';
+import type { DatasetScope } from './features/exam/DatasetScopeCard';
 import { ExamWorkspace, ResultWorkspace } from './features/exam/ExamWorkspace';
 import type { ExamGuard } from './features/exam/ExamWorkspace';
 import { PendingExams } from './features/exam/PendingExams';
@@ -25,7 +27,7 @@ export function App() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [scopes, setScopes] = useState<DatasetScope[]>([]);
   const [retry, setRetry] = useState(0);
   const [countMode, setCountMode] = useState<'count' | 'all'>('count');
   const [count, setCount] = useState('10');
@@ -49,7 +51,9 @@ export function App() {
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
   const [setupNotice, setSetupNotice] = useState<string | null>(null);
   const [candidateState, setCandidateState] = useState<{ key: string; preview: CandidatePreview | null; error: string | null }>({ key: '', preview: null, error: null });
-  const candidateKey = JSON.stringify([selectedIds, review, retry]);
+  const selectedIds = scopes.map(({ datasetId }) => datasetId);
+  const categoryFilters = Object.fromEntries(scopes.flatMap(({ datasetId, categories }) => categories ? [[datasetId, categories] as const] : []));
+  const candidateKey = JSON.stringify([scopes, review, retry]);
 
   function navigate(next: Page) {
     if (exam || starting || resuming || assessing) return;
@@ -66,7 +70,7 @@ export function App() {
     if (startActive.current || !closeReady) return;
     startActive.current = true; setStarting(true); setStartError(null);
     try {
-      const settings = { dataset_ids: [...selectedIds], count_mode: countMode, count: countMode === 'all' ? null : Number(count), order_mode: order, review_mode: review };
+      const settings = { dataset_ids: selectedIds, category_filters: categoryFilters, count_mode: countMode, count: countMode === 'all' ? null : Number(count), order_mode: order, review_mode: review };
       const key = JSON.stringify(settings);
       if (startRequest.current?.key !== key) startRequest.current = { key, request: { exam_id: crypto.randomUUID(), ...settings } };
       const session = await startExam(startRequest.current.request);
@@ -89,11 +93,21 @@ export function App() {
 
   function prepareAgain(mode: ReviewMode) {
     if (!result) return;
-    const ids = result.settings.dataset_ids;
-    const missing = ids.flatMap((id, index) => datasets.some((item) => item.dataset_id === id) ? [] : [result.dataset_titles[index]]);
-    setSelectedIds(ids.filter((id) => datasets.some((item) => item.dataset_id === id)));
+    const missing: string[] = [];
+    const savedFilters = new Map(Object.entries(result.settings.category_filters ?? {}));
+    const restored = result.settings.dataset_ids.flatMap((id, index): DatasetScope[] => {
+      const dataset = datasets.find((item) => item.dataset_id === id);
+      if (!dataset) { missing.push(result.dataset_titles[index]); return []; }
+      const categories = savedFilters.get(id);
+      if (!categories) return [{ datasetId: id, categories: null }];
+      const available = new Set(dataset.categories.map(({ category }) => categoryKey(category)));
+      const matches = categories.filter((category) => available.has(categoryKey(category)));
+      if (matches.length !== categories.length) missing.push(dataset.title);
+      return matches.length ? [{ datasetId: id, categories: matches }] : [];
+    });
+    setScopes(restored);
     setCountMode(result.settings.count_mode); setCount(String(result.settings.count ?? result.items.length)); setOrder(result.settings.order_mode); setReview(mode);
-    setSetupNotice(missing.length > 0 ? `현재 목록에 없는 자료: ${missing.join(' · ')}. 사용할 수 있는 자료와 문제 수를 다시 확인해주세요.` : mode === 'wrong_only' ? '원래 자료 범위의 현재 누적 오답 대상으로 새 시험을 준비해요.' : null);
+    setSetupNotice(missing.length > 0 ? `자료나 분야가 바뀌었어요. ${missing.join(' · ')}의 출제 범위를 다시 확인해주세요.` : mode === 'wrong_only' ? '원래 출제 범위의 현재 누적 오답 대상으로 새 시험을 준비해요.' : null);
     setResult(null); setPage('study'); setStartError(null); setRetry((value) => value + 1);
   }
 
@@ -124,7 +138,7 @@ export function App() {
       setDatasets(nextDatasets);
       setPendingExams(pendingResult.exams);
       setPendingError(pendingResult.error);
-      setSelectedIds((previous) => previous.filter((id) => nextDatasets.some((item) => item.dataset_id === id)));
+      setScopes((previous) => previous.filter(({ datasetId }) => nextDatasets.some((item) => item.dataset_id === datasetId)));
     })().catch((error: unknown) => { if (!cancelled) setConnectionError(describeError(error)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -134,12 +148,13 @@ export function App() {
     let cancelled = false;
     if (status?.storage !== 'ready' || selectedIds.length === 0 || exam || result || page !== 'study') return;
     setCandidateState({ key: candidateKey, preview: null, error: null });
-    previewCandidates(selectedIds, review).then((preview) => { if (!cancelled) setCandidateState({ key: candidateKey, preview, error: null }); })
+    previewCandidates(selectedIds, categoryFilters, review).then((preview) => { if (!cancelled) setCandidateState({ key: candidateKey, preview, error: null }); })
       .catch((cause) => { if (!cancelled) setCandidateState({ key: candidateKey, preview: null, error: describeError(cause) }); });
     return () => { cancelled = true; };
   }, [candidateKey, status?.storage, exam, result, page]);
 
-  const selected = selectedIds.flatMap((id) => datasets.filter((item) => item.dataset_id === id));
+  const selected = scopes.flatMap((scope) => datasets.filter((item) => item.dataset_id === scope.datasetId).map((item) => ({ item, scope })));
+  const allSelected = selected.length === datasets.length && selected.every(({ scope }) => scope.categories === null);
   const needsMaterials=!loading&&status?.storage==='ready'&&!connectionError&&!status.notice&&datasets.length===0;
   const welcome=<MaterialWelcome disabled={!closeReady||starting||resuming} onCreate={()=>prepareMaterials('new')} onOpenFile={()=>prepareMaterials('file')} onAi={()=>navigate('ai')}/>;
   const candidateInfo = candidateState.key === candidateKey ? candidateState.preview : null;
@@ -149,10 +164,33 @@ export function App() {
   const invalidCount = countMode === 'count' && availableCount > 0 && (!/^\d+$/.test(count) || Number(count) < 1 || Number(count) > availableCount);
   function toggleDataset(id: string) {
     setSetupNotice(null);
-    setSelectedIds((previous) => previous.includes(id) ? previous.filter((value) => value !== id) : [...previous, id]);
+    setScopes((previous) => {
+      const current = previous.find(({ datasetId }) => datasetId === id);
+      if (!current) return [...previous, { datasetId: id, categories: null }];
+      if (current.categories === null) return previous.filter((scope) => scope !== current);
+      return previous.map((scope) => scope === current ? { datasetId: id, categories: null } : scope);
+    });
+  }
+  function toggleCategory(dataset: DatasetSummary, category: ExamCategory) {
+    setSetupNotice(null);
+    setScopes((previous) => {
+      const current = previous.find(({ datasetId }) => datasetId === dataset.dataset_id);
+      const all = dataset.categories.map((group) => group.category);
+      const keys = new Set((current?.categories === null ? all : current?.categories ?? []).map(categoryKey));
+      const key = categoryKey(category);
+      if (!keys.delete(key)) keys.add(key);
+      const categories = all.filter((value) => keys.has(categoryKey(value)));
+      if (!categories.length) return previous.filter((scope) => scope !== current);
+      const next = { datasetId: dataset.dataset_id, categories: categories.length === all.length ? null : categories };
+      return current ? previous.map((scope) => scope === current ? next : scope) : [...previous, next];
+    });
+  }
+  function toggleAllDatasets() {
+    setSetupNotice(null);
+    setScopes(allSelected ? [] : datasets.map(({ dataset_id }) => ({ datasetId: dataset_id, categories: null })));
   }
   function moveDataset(index: number, delta: number) {
-    setSelectedIds((previous) => {
+    setScopes((previous) => {
       const next = [...previous];
       if (index + delta < 0 || index + delta >= next.length) return previous;
       [next[index], next[index + delta]] = [next[index + delta], next[index]];
@@ -196,10 +234,15 @@ export function App() {
             {!needsMaterials && <div className="workspace-grid" aria-busy={starting || resuming} inert={starting || resuming}>
               <section className="materials" aria-labelledby="materials-title">
                 <div className="section-heading"><h2 id="materials-title">학습 자료</h2><span className="subtle-tag">{loading ? '불러오는 중' : status?.storage === 'ready' ? `${datasets.length}개 자료 · ${status.question_count}문항` : '미리보기'}</span></div>
-                <p className="section-description">하나 이상의 자료를 선택해 함께 학습할 수 있어요.</p>
+                <p className="section-description">자료 전체를 선택하거나 분야를 펼쳐 원하는 범위를 골라요.</p>
                 {loading ? <div className="empty-materials" role="status"><h3>학습 자료를 불러오고 있어요</h3><p>저장된 자료 목록을 확인하고 있어요.</p></div>
-                  : datasets.length > 0 ? <div className="dataset-list">{datasets.map((item) => <label key={item.dataset_id} className={selectedIds.includes(item.dataset_id) ? 'dataset-card checked' : 'dataset-card'}><input type="checkbox" checked={selectedIds.includes(item.dataset_id)} onChange={() => toggleDataset(item.dataset_id)} /><span className="dataset-card-copy"><strong>{item.title}</strong><small>{item.question_count}문항 · 오답 대상 {item.review_target_count}문항</small></span><span className="dataset-icon" aria-hidden="true">▤</span></label>)}
-                    {selected.length > 0 && <section className="selected-range" aria-label="선택한 자료의 순서"><h3>선택한 범위 <span>{candidateLoading ? '확인 중…' : availableCount + '문항'}</span></h3><ol>{selected.map((item, index) => <li key={item.dataset_id}><span>{item.title}</span><button aria-label={`${item.title} 위로 이동`} disabled={index === 0} onClick={() => moveDataset(index, -1)}>↑</button><button aria-label={`${item.title} 아래로 이동`} disabled={index === selected.length - 1} onClick={() => moveDataset(index, 1)}>↓</button></li>)}</ol><p>순서대로 출제할 때 이 자료 순서를 따라요.</p></section>}
+                  : datasets.length > 0 ? <div className="dataset-list">
+                    <label className="dataset-select-all"><input type="checkbox" checked={allSelected}
+                      ref={(input) => { if (input) input.indeterminate = scopes.length > 0 && !allSelected; }} onChange={toggleAllDatasets} /> 전체 자료 선택</label>
+                    {datasets.map((item) => <DatasetScopeCard key={item.dataset_id} dataset={item}
+                      scope={scopes.find(({ datasetId }) => datasetId === item.dataset_id)}
+                      onToggleAll={() => toggleDataset(item.dataset_id)} onToggleCategory={(category) => toggleCategory(item, category)} />)}
+                    {selected.length > 0 && <section className="selected-range" aria-label="선택한 자료의 순서"><h3>선택한 범위 <span>{candidateLoading ? '확인 중…' : candidateError ? '다시 확인' : availableCount + '문항'}</span></h3><ol>{selected.map(({ item, scope }, index) => <li key={item.dataset_id}><span>{item.title}{scope.categories && <small>{scope.categories.map(categoryLabel).join(' · ')}</small>}</span><button aria-label={`${item.title} 위로 이동`} disabled={index === 0} onClick={() => moveDataset(index, -1)}>↑</button><button aria-label={`${item.title} 아래로 이동`} disabled={index === selected.length - 1} onClick={() => moveDataset(index, 1)}>↓</button></li>)}</ol><p>순서대로 출제하면 자료 순서와 각 자료의 문항 순서를 따라요.</p></section>}
                   </div>
                   : <div className="empty-materials"><div className="empty-icon" aria-hidden="true"><span /><span /><span /></div><h3>{connectionError ? '자료를 불러오지 못했어요' : '로컬 자료를 연결할 공간이에요'}</h3><p>{connectionError ? '기존 자료를 지우지 않고 오류를 확인한 뒤 다시 시도해요.' : 'Windows 앱을 실행하면 내 PC의 학습 자료를 불러와요.'}</p><span className="quiet-chip">{connectionError ? '위의 오류 안내를 확인해주세요' : '브라우저에서는 화면만 미리 볼 수 있어요'}</span></div>}
                 <div className="learning-tip"><span className="tip-mark" aria-hidden="true">✦</span><div><strong>짧게 답하고, 차근차근 복습해요.</strong><p>정답과 허용 표기에 정확히 맞춰 답하고, 제출 후 결과를 한 번에 확인해요.</p></div></div>
@@ -215,7 +258,7 @@ export function App() {
                 <div className="start-area"><button className="primary-button" disabled={!closeReady || starting || loading || candidateLoading || !!candidateError || !!connectionError || status?.storage !== 'ready' || selected.length === 0 || availableCount === 0 || invalidCount} onClick={beginExam}>{starting ? '시험 준비 중…' : '시험 시작'} <span aria-hidden="true">→</span></button><p>{selected.length === 0 ? '먼저 학습할 자료를 선택해주세요.' : '선택한 조건으로 새 시험을 시작해요.'}</p></div>
               </section>
             </div>}
-          </> : page === 'read' ? needsMaterials ? welcome : <StudyWorkspace initialDatasetId={studyEntry?.datasetId} initialNotice={studyEntry?.notice} ready={!loading && status?.storage === 'ready' && !connectionError} datasets={datasets} refresh={retry} onBusy={setAssessing} guardRef={examGuard} /> : page === 'author' ? <AuthoringWorkspace initialAction={authoringAction} ready={status?.storage === 'ready' && !connectionError && closeReady} datasets={datasets} onBusy={setAssessing} guardRef={examGuard} onImported={(imported,notice)=>{setStudyEntry({datasetId:imported.dataset_id,notice});setAuthoringAction(null);setLoading(true);setRetry(value=>value+1);setPage('read');}} /> : page === 'delete' ? <DeleteWorkspace ready={!loading && status?.storage === 'ready' && !connectionError && closeReady} datasets={datasets} onBusy={setAssessing} guardRef={examGuard} onChanged={(id)=>{setSetupNotice(null);if(id)setSelectedIds(ids=>ids.filter(value=>value!==id));setRetry(value=>value+1);}} /> : page === 'ai' ? <AiPromptWorkspace /> : <HistoryWorkspace ready={status?.storage === 'ready' && !connectionError} refresh={retry} filter={historyFilter} onFilter={setHistoryFilter} busy={resuming || starting || !closeReady} onOpen={resumeExam} />}
+          </> : page === 'read' ? needsMaterials ? welcome : <StudyWorkspace initialDatasetId={studyEntry?.datasetId} initialNotice={studyEntry?.notice} ready={!loading && status?.storage === 'ready' && !connectionError} datasets={datasets} refresh={retry} onBusy={setAssessing} guardRef={examGuard} /> : page === 'author' ? <AuthoringWorkspace initialAction={authoringAction} ready={status?.storage === 'ready' && !connectionError && closeReady} datasets={datasets} onBusy={setAssessing} guardRef={examGuard} onImported={(imported,notice,study=true)=>{setAuthoringAction(null);setLoading(true);setRetry(value=>value+1);if(study){setStudyEntry({datasetId:imported.dataset_id,notice});setPage('read');}}} /> : page === 'delete' ? <DeleteWorkspace ready={!loading && status?.storage === 'ready' && !connectionError && closeReady} datasets={datasets} onBusy={setAssessing} guardRef={examGuard} onChanged={(id)=>{setSetupNotice(null);if(id)setScopes(current=>current.filter(({datasetId})=>datasetId!==id));setRetry(value=>value+1);}} /> : page === 'ai' ? <AiPromptWorkspace /> : <HistoryWorkspace ready={status?.storage === 'ready' && !connectionError} refresh={retry} filter={historyFilter} onFilter={setHistoryFilter} busy={resuming || starting || !closeReady} onOpen={resumeExam} />}
           <footer>한 걸음씩, 쌓이는 학습.</footer>
         </div>
       </main>

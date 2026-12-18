@@ -65,6 +65,7 @@ pub(super) fn session(db: &Connection, learner: &str, id: &str) -> AppResult<Exa
         settings: StartExamRequest {
             exam_id: id.into(),
             dataset_ids,
+            category_filters: Default::default(),
             count_mode: row.7.clone(),
             count: if row.7 == "count" { Some(row.6) } else { None },
             order_mode: row.8,

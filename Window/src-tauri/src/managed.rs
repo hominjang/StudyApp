@@ -116,8 +116,19 @@ pub(crate) fn validate_directory(root: &Path) -> AppResult<(usize, usize)> {
     Ok((datasets, items))
 }
 pub fn strict(learning: &str, supplement: Option<&str>) -> AppResult<Draft> {
-    let package =
-        crate::learning_format::parse_package(learning.as_bytes(), supplement.map(str::as_bytes))?;
+    read_managed(learning, supplement, false)
+}
+
+fn read_managed(
+    learning: &str,
+    supplement: Option<&str>,
+    allow_invalid_category: bool,
+) -> AppResult<Draft> {
+    let package = crate::learning_format::parse_package_with_categories(
+        learning.as_bytes(),
+        supplement.map(str::as_bytes),
+        allow_invalid_category,
+    )?;
     if package.learning.schema_version != "2.0" {
         return Err(AppError::new(
             "UnsupportedFormat",
@@ -126,7 +137,11 @@ pub fn strict(learning: &str, supplement: Option<&str>) -> AppResult<Draft> {
         ));
     }
     let draft = authoring::read_package(learning, supplement)?;
-    if !authoring::validate(&draft).errors.is_empty() {
+    if authoring::validate(&draft).errors.iter().any(|issue| {
+        !(allow_invalid_category
+            && issue.code == "invalid_type"
+            && issue.path.ends_with(".supplement.category"))
+    }) {
         return Err(AppError::validation("learning"));
     }
     Ok(draft)
@@ -166,7 +181,7 @@ pub fn load_one(root: &Path, id: &str) -> AppResult<Draft> {
     } else {
         None
     };
-    let draft = strict(&learning, supplement.as_deref())?;
+    let draft = read_managed(&learning, supplement.as_deref(), true)?;
     let _ = opened;
     if draft.dataset_id != id {
         return Err(unavailable());
@@ -474,7 +489,8 @@ impl Managed {
 mod tests {
     use super::*;
     use crate::{
-        exam::{StartExamRequest, SubmitExamRequest},
+        assessment::AddReviewRequest,
+        exam::{CandidateRequest, ExamCategory, StartExamRequest, SubmitExamRequest},
         storage::AppPaths,
         worker::DbWorker,
     };
@@ -488,7 +504,7 @@ mod tests {
             db_dir: temp.path().join("records"),
             initial_dir: temp.path().join("data"),
         };
-        let worker = DbWorker::start(paths.clone()).unwrap();
+        let worker = DbWorker::start(paths.clone(), None).unwrap();
         (temp, paths, worker)
     }
     fn import(w: &DbWorker, d: &Draft) -> ImportResult {
@@ -505,11 +521,166 @@ mod tests {
         StartExamRequest {
             exam_id: Uuid::new_v4().to_string(),
             dataset_ids: vec!["synthetic".into()],
+            category_filters: Default::default(),
             count_mode: "all".into(),
             count: None,
             order_mode: "ordered".into(),
             review_mode: "general".into(),
         }
+    }
+
+    #[test]
+    fn category_scope_matches_preview_and_exam_modes_and_survives_reopening() {
+        let (_temp, paths, worker) = fixture();
+        let mut material = draft("synthetic");
+        material.items.clear();
+        for (id, category) in [
+            ("outside", "Other"),
+            ("first", " Core "),
+            ("second", "Core"),
+        ] {
+            let mut item = draft("synthetic").items.remove(0);
+            item.id = id.into();
+            item.supplement.insert("category".into(), json!(category));
+            material.items.push(item);
+        }
+        import(&worker, &material);
+        let mut other = draft("other");
+        other.items[0]
+            .supplement
+            .insert("category".into(), json!("Core"));
+        import(&worker, &other);
+        for item in ["outside", "second"] {
+            worker
+                .add_review(AddReviewRequest {
+                    dataset_id: "synthetic".into(),
+                    item_id: item.into(),
+                    expected_progress_revision: 0,
+                    request_id: Uuid::new_v4().to_string(),
+                })
+                .unwrap();
+        }
+        let mut settings = request();
+        settings
+            .category_filters
+            .insert("synthetic".into(), vec![ExamCategory::Named("Core".into())]);
+        let preview = |mode: &str| {
+            worker
+                .preview_candidates(CandidateRequest {
+                    dataset_ids: settings.dataset_ids.clone(),
+                    category_filters: settings.category_filters.clone(),
+                    review_mode: mode.into(),
+                })
+                .unwrap()
+        };
+        assert_eq!(preview("general").candidate_count, 2);
+        assert_eq!(preview("wrong_only").candidate_count, 1);
+        assert_eq!(preview("wrong_first").total_count, 2);
+        let items = |session: crate::exam::ExamSession| {
+            session
+                .items
+                .into_iter()
+                .map(|item| item.item_id)
+                .collect::<Vec<_>>()
+        };
+        let ordered = worker.start_exam(settings.clone()).unwrap();
+        assert_eq!(items(ordered), ["first", "second"]);
+        assert_eq!(
+            items(worker.start_exam(settings.clone()).unwrap()),
+            ["first", "second"]
+        );
+        let reopened = DbWorker::start(paths, None).unwrap();
+        assert_eq!(
+            reopened
+                .exam_session(settings.exam_id.clone())
+                .unwrap()
+                .settings,
+            settings
+        );
+        let wrong_first = StartExamRequest {
+            exam_id: Uuid::new_v4().to_string(),
+            review_mode: "wrong_first".into(),
+            count_mode: "count".into(),
+            count: Some(1),
+            ..settings.clone()
+        };
+        assert_eq!(items(worker.start_exam(wrong_first).unwrap()), ["second"]);
+        let only_wrong = StartExamRequest {
+            exam_id: Uuid::new_v4().to_string(),
+            review_mode: "wrong_only".into(),
+            ..settings.clone()
+        };
+        assert_eq!(items(worker.start_exam(only_wrong).unwrap()), ["second"]);
+        let shuffled = StartExamRequest {
+            exam_id: Uuid::new_v4().to_string(),
+            order_mode: "random".into(),
+            ..settings
+        };
+        let mut shuffled = items(worker.start_exam(shuffled).unwrap());
+        shuffled.sort();
+        assert_eq!(shuffled, ["first", "second"]);
+        assert_eq!(
+            items(worker.start_exam(request()).unwrap()),
+            ["outside", "first", "second"]
+        );
+    }
+
+    #[test]
+    fn missing_and_invalid_categories_are_selectable_without_widening_stale_filters() {
+        let (_temp, paths, worker) = fixture();
+        let mut material = draft("synthetic");
+        let mut item = material.items[0].clone();
+        item.id = "malformed".into();
+        material.items.push(item);
+        import(&worker, &material);
+        let file = paths.initial_dir.join("synthetic/supplement.json");
+        fs::write(file, json!({"schema_version":"2.0","dataset_id":"synthetic","items":[{"id":"malformed","category":["Old label"]}]}).to_string()).unwrap();
+        let summary = &worker.datasets().unwrap()[0];
+        assert_eq!(summary.question_count, 2);
+        assert_eq!(
+            summary
+                .categories
+                .iter()
+                .map(|group| (&group.category, group.question_count))
+                .collect::<Vec<_>>(),
+            [
+                (&ExamCategory::Unclassified, 1),
+                (&ExamCategory::Invalid, 1)
+            ]
+        );
+        for (category, expected) in [
+            (ExamCategory::Unclassified, "one"),
+            (ExamCategory::Invalid, "malformed"),
+        ] {
+            let mut settings = request();
+            settings
+                .category_filters
+                .insert("synthetic".into(), vec![category]);
+            let session = worker.start_exam(settings).unwrap();
+            assert_eq!(session.items.len(), 1);
+            assert_eq!(session.items[0].item_id, expected);
+        }
+        let mut stale = request();
+        stale.category_filters.insert(
+            "synthetic".into(),
+            vec![ExamCategory::Named("Missing".into())],
+        );
+        assert_eq!(
+            worker
+                .preview_candidates(CandidateRequest {
+                    dataset_ids: stale.dataset_ids.clone(),
+                    category_filters: stale.category_filters.clone(),
+                    review_mode: "general".into(),
+                })
+                .err()
+                .unwrap()
+                .code,
+            "CategoryUnavailable"
+        );
+        assert_eq!(
+            worker.start_exam(stale).err().unwrap().code,
+            "CategoryUnavailable"
+        );
     }
     #[test]
     fn fresh_records_have_no_material_tables_and_never_touch_old_database() {
@@ -566,7 +737,7 @@ mod tests {
             w.start_exam(request()).unwrap().items[0].question,
             "Synthetic revised"
         );
-        let other = DbWorker::start(paths).unwrap();
+        let other = DbWorker::start(paths, None).unwrap();
         assert_eq!(other.assessment_view(s.exam_id).unwrap().counts.correct, 1);
     }
     #[test]
@@ -704,6 +875,80 @@ mod tests {
         assert!(validate_directory(&missing).is_err());
         assert!(!missing.exists());
     }
+    #[test]
+    fn portable_records_copy_includes_wal_and_preserves_the_source_and_local_precedence() {
+        let (temp, old, worker) = fixture();
+        import(&worker, &draft("synthetic"));
+        let source = old.db_dir.join("learning-records.db");
+        let writer = rusqlite::Connection::open(&source).unwrap();
+        writer
+            .execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+            .unwrap();
+        let pending = worker.start_exam(request()).unwrap();
+        worker
+            .save_progress(SubmitExamRequest {
+                exam_id: pending.exam_id.clone(),
+                revision: 1,
+                current_position: 0,
+                responses: vec!["alpha".into()],
+            })
+            .unwrap();
+        assert!(
+            fs::metadata(old.db_dir.join("learning-records.db-wal"))
+                .unwrap()
+                .len()
+                > 0
+        );
+        let source_before = fs::read(&source).unwrap();
+
+        let portable = AppPaths::portable(&temp.path().join("portable"));
+        let first = DbWorker::start(portable.clone(), Some(old.db_dir.clone())).unwrap();
+        assert_eq!(first.status().unwrap().question_count, 0);
+        let resumed = first.exam_session(pending.exam_id.clone()).unwrap();
+        assert_eq!(resumed.items[0].response_text, "alpha");
+        assert_eq!(resumed.revision, 1);
+        first
+            .submit_exam(SubmitExamRequest {
+                exam_id: pending.exam_id.clone(),
+                revision: 2,
+                current_position: 0,
+                responses: vec!["alpha".into()],
+            })
+            .unwrap();
+        first.complete_exam(pending.exam_id.clone()).unwrap();
+        assert_eq!(fs::read(&source).unwrap(), source_before);
+        assert_eq!(
+            worker.exam_session(pending.exam_id.clone()).unwrap().status,
+            "in_progress"
+        );
+        assert!(!portable.initial_dir.join("learning-records.db").exists());
+        drop(first);
+
+        let reopened = DbWorker::start(portable, Some(old.db_dir)).unwrap();
+        assert_eq!(
+            reopened
+                .assessment_view(pending.exam_id)
+                .unwrap()
+                .counts
+                .correct,
+            1
+        );
+    }
+
+    #[test]
+    fn portable_records_copy_failure_keeps_source_and_does_not_create_empty_records() {
+        let temp = tempfile::tempdir().unwrap();
+        let previous = temp.path().join("previous");
+        fs::create_dir(&previous).unwrap();
+        let source = previous.join("learning-records.db");
+        fs::write(&source, b"synthetic invalid records").unwrap();
+        let portable = AppPaths::portable(&temp.path().join("portable"));
+        let worker = DbWorker::start(portable.clone(), Some(previous)).unwrap();
+        assert_eq!(worker.status().err().unwrap().code, "RecordsCopyFailed");
+        assert!(!portable.db_dir.join("learning-records.db").exists());
+        assert_eq!(fs::read(&source).unwrap(), b"synthetic invalid records");
+    }
+
     #[test]
     fn worker_deletion_keeps_completed_and_pending_exam_snapshots() {
         let (_t, paths, w) = fixture();

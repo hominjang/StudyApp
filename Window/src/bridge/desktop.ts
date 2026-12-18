@@ -9,12 +9,17 @@ export type AppStatus = {
   notice?: string;
 };
 
+export type ExamCategory = { kind: 'named'; name: string } | { kind: 'unclassified' } | { kind: 'invalid' };
+export type CategoryFilters = Record<string, ExamCategory[]>;
+export type CategorySummary = { category: ExamCategory; question_count: number };
+
 export type DatasetSummary = {
   dataset_id: string;
   title: string;
   position: number;
   question_count: number;
   review_target_count: number;
+  categories: CategorySummary[];
 };
 
 export type AppError = { code: string; message: string; field_path?: string | null; retryable: boolean };
@@ -40,6 +45,7 @@ export async function listDatasets(): Promise<DatasetSummary[]> {
 export type ReviewMode = 'general' | 'wrong_first' | 'wrong_only';
 export type StartExamRequest = {
   exam_id: string; dataset_ids: string[]; count_mode: 'count' | 'all'; count: number | null;
+  category_filters?: CategoryFilters;
   order_mode: 'random' | 'ordered'; review_mode: ReviewMode;
 };
 export type SessionItem = { item_type: 'short_answer' | 'descriptive'; position: number; dataset_id: string; item_id: string; question: string; response_text: string };
@@ -80,7 +86,7 @@ export type ExamHistoryRow = RecordIssue | { kind: 'exam'; row_key: string;
   answered_count: number; current_position: number; saved_at: string; completed_at: string | null;
   completion_order: number | null; correct_count: number | null; error: null;
 };
-export const previewCandidates = (datasetIds: string[], reviewMode: ReviewMode) => invoke<CandidatePreview>('preview_candidates', { request: { dataset_ids: datasetIds, review_mode: reviewMode } });
+export const previewCandidates = (datasetIds: string[], categoryFilters: CategoryFilters, reviewMode: ReviewMode) => invoke<CandidatePreview>('preview_candidates', { request: { dataset_ids: datasetIds, category_filters: categoryFilters, review_mode: reviewMode } });
 export const listExamHistory = (filter: HistoryFilter) => invoke<ExamHistoryRow[]>('list_exam_history', { filter });
 
 export async function watchCloseRequest(handler: () => Promise<void>, onError: (error: unknown) => void) {

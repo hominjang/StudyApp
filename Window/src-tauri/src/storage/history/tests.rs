@@ -26,6 +26,7 @@ fn request(mode: &str) -> StartExamRequest {
     StartExamRequest {
         exam_id: Uuid::new_v4().to_string(),
         dataset_ids: vec!["fixture-a".into()],
+        category_filters: Default::default(),
         count_mode: "all".into(),
         count: None,
         order_mode: "ordered".into(),
@@ -52,6 +53,7 @@ fn preview(store: &mut Store, ids: &[&str], mode: &str) -> CandidatePreview {
     store
         .preview_candidates(CandidateRequest {
             dataset_ids: ids.iter().map(|s| s.to_string()).collect(),
+            category_filters: Default::default(),
             review_mode: mode.into(),
         })
         .unwrap()
@@ -169,6 +171,7 @@ fn empty_targets_fallback_and_count_errors_do_not_create_exams() {
         assert!(store
             .preview_candidates(CandidateRequest {
                 dataset_ids: ids,
+                category_filters: Default::default(),
                 review_mode: mode.into()
             })
             .is_err());

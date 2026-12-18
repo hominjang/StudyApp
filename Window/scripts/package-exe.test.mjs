@@ -33,6 +33,8 @@ async function fixture(t) {
 test('packaging includes managed JSON only and verifies copied hashes without DB or backups', async (t) => {
   const f = await fixture(t);
   await writeFile(join(f.source, 'study.db'), 'synthetic database placeholder');
+  await mkdir(join(f.root, 'records'));
+  await writeFile(join(f.root, 'records', 'learning-records.db'), 'synthetic records placeholder');
   await mkdir(join(f.source, 'version')); await writeFile(join(f.source, 'version', 'old.json'), '{}');
   const result = join(f.root, 'result.json');
   assert.equal(f.run('--result', result).status, 0);
@@ -41,6 +43,7 @@ test('packaging includes managed JSON only and verifies copied hashes without DB
   assert.equal(manifest.files.length, 2);
   assert.deepEqual(await readdir(join(summary.directory, 'data')), ['synthetic']);
   assert.deepEqual(await readdir(join(summary.directory, 'data', 'synthetic')), ['learning.json']);
+  assert.deepEqual(await readdir(join(summary.directory, 'records')), []);
   for (const file of manifest.files) assert.equal(createHash('sha256').update(await readFile(join(summary.directory, file.path))).digest('hex'), file.sha256);
   assert.equal(f.run().status, 0);
   assert.equal((await readdir(f.output)).length, 2);
@@ -64,6 +67,7 @@ test('explicit empty packaging does not read project materials',async(t)=>{
   assert.equal(run.status,0);
   const summary=JSON.parse(await readFile(result,'utf8'));
   assert.deepEqual(await readdir(join(summary.directory,'data')),[]);
+  assert.deepEqual(await readdir(join(summary.directory,'records')),[]);
 });
 test('default packaging includes no materials without an explicit data option',async(t)=>{
   const f=await fixture(t);const result=join(f.root,'default-result.json');

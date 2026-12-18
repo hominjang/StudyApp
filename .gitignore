@@ -2,6 +2,7 @@
 /data/
 **/data/
 /local-data/
+/raw-data/
 /.tools/
 
 # 로컬 자료를 복사한 앱 자산과 패키지 산출물

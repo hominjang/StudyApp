@@ -73,6 +73,10 @@ try {
     $taskArchive = [IO.Compression.ZipFile]::OpenRead($taskZip)
     try {
         $taskManifest = Get-Content -LiteralPath $taskResult.manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+        $taskArchivePaths = @($taskArchive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+        foreach ($taskFolder in @('data', 'records')) {
+            if (-not ($taskArchivePaths -match "/$taskFolder/")) { throw "ZIP is missing its $taskFolder directory." }
+        }
         foreach ($taskFile in $taskManifest.files) {
             $taskEntry = @($taskArchive.Entries | Where-Object { $_.FullName.Replace('\', '/').EndsWith('/' + $taskFile.path.Replace('\', '/')) })
             if ($taskEntry.Count -ne 1) { throw 'ZIP is missing a manifest file.' }

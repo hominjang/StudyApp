@@ -27,6 +27,7 @@ fn request() -> StartExamRequest {
     StartExamRequest {
         exam_id: Uuid::new_v4().to_string(),
         dataset_ids: vec!["synthetic".into()],
+        category_filters: Default::default(),
         count_mode: "all".into(),
         count: None,
         order_mode: "ordered".into(),
@@ -271,7 +272,6 @@ fn history_tracks_evaluation_waiting_and_rechecks_latest_counts_without_score_le
     );
 }
 
-
 #[test]
 fn migrated_v1_pending_exam_finishes_in_v2_and_original_database_is_preserved() {
     let (temp, paths, mut legacy) = crate::migration::tests::setup();
@@ -285,7 +285,6 @@ fn migrated_v1_pending_exam_finishes_in_v2_and_original_database_is_preserved() 
     s.complete_exam(&id).unwrap();
     assert_eq!(s.assessment_view(&id).unwrap().counts.correct, 1);
     assert_eq!(fs::read(&source).unwrap(), bytes);
-
 }
 
 #[test]

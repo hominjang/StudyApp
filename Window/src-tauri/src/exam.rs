@@ -3,16 +3,70 @@ use crate::{
     validation::{is_unanswered, is_valid_id},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 #[cfg(test)]
 pub const RULE: &str = "exact-v1";
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(tag = "kind", content = "name", rename_all = "snake_case")]
+pub enum ExamCategory {
+    Named(String),
+    Unclassified,
+    Invalid,
+}
+
+impl ExamCategory {
+    pub fn from_value(value: Option<&serde_json::Value>) -> Self {
+        match value {
+            None => Self::Unclassified,
+            Some(serde_json::Value::String(name)) => {
+                let name = name.trim();
+                if name.is_empty() {
+                    Self::Unclassified
+                } else if valid_category_name(name) {
+                    Self::Named(name.into())
+                } else {
+                    Self::Invalid
+                }
+            }
+            _ => Self::Invalid,
+        }
+    }
+}
+
+fn valid_category_name(name: &str) -> bool {
+    !name.is_empty()
+        && name == name.trim()
+        && name.len() <= 4096
+        && !name.chars().any(char::is_control)
+}
+
+pub type CategoryFilters = BTreeMap<String, Vec<ExamCategory>>;
+
+pub fn validate_categories(ids: &[String], filters: &CategoryFilters) -> AppResult<()> {
+    if filters.iter().any(|(id, categories)| {
+        let mut seen = HashSet::new();
+        !ids.contains(id)
+            || categories.is_empty()
+            || categories.iter().any(|category| {
+                !seen.insert(category)
+                    || matches!(category, ExamCategory::Named(name) if !valid_category_name(name))
+            })
+    }) {
+        return Err(AppError::validation("category_filters"));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct StartExamRequest {
     pub exam_id: String,
     pub dataset_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub category_filters: CategoryFilters,
     pub count_mode: String,
     pub count: Option<u32>,
     pub order_mode: String,
@@ -23,6 +77,7 @@ impl StartExamRequest {
     pub fn validate(&self) -> AppResult<()> {
         validate_exam_id(&self.exam_id)?;
         validate_scope(&self.dataset_ids, &self.review_mode)?;
+        validate_categories(&self.dataset_ids, &self.category_filters)?;
         if !matches!(self.order_mode.as_str(), "ordered" | "random") {
             return Err(AppError::validation("order_mode/review_mode"));
         }
@@ -54,6 +109,8 @@ pub fn validate_scope(dataset_ids: &[String], review_mode: &str) -> AppResult<()
 #[derive(Deserialize)]
 pub struct CandidateRequest {
     pub dataset_ids: Vec<String>,
+    #[serde(default)]
+    pub category_filters: CategoryFilters,
     pub review_mode: String,
 }
 #[derive(Serialize)]

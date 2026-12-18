@@ -1,13 +1,35 @@
 use super::*;
 use crate::{
+    authoring::{Draft, DraftItem},
     exam::{
-        self, CandidatePreview, CandidateRequest, ExamHistoryRow, ExamResult, ExamSession,
-        PendingExam, RecordEntry, SaveProgressResult, SessionItem, StartExamRequest,
-        SubmitExamRequest,
+        self, CandidatePreview, CandidateRequest, CategoryFilters, ExamCategory, ExamHistoryRow,
+        ExamResult, ExamSession, PendingExam, RecordEntry, SaveProgressResult, SessionItem,
+        StartExamRequest, SubmitExamRequest,
     },
-    storage::{AppStatus, DatasetSummary},
+    storage::{AppStatus, CategorySummary, DatasetSummary},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+fn saved_categories(db: &Connection, exam_id: &str) -> AppResult<CategoryFilters> {
+    if !db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='exam_category_filters'")?
+        .exists([])?
+    {
+        return Ok(CategoryFilters::new());
+    }
+    let saved: Option<String> = db
+        .query_row(
+            "SELECT filters_json FROM exam_category_filters WHERE exam_id=?1",
+            [exam_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    saved
+        .as_deref()
+        .map(decode)
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
 
 pub(crate) fn session(db: &Connection, learner: &str, id: &str) -> AppResult<ExamSession> {
     uuid(id)?;
@@ -24,6 +46,7 @@ pub(crate) fn session(db: &Connection, learner: &str, id: &str) -> AppResult<Exa
     let settings = StartExamRequest {
         exam_id: id.into(),
         dataset_ids: decode(&scope)?,
+        category_filters: saved_categories(db, id)?,
         count_mode: mode.clone(),
         count: if mode == "count" { Some(count) } else { None },
         order_mode: order,
@@ -80,16 +103,76 @@ fn criterion(text: &str, kind: &str) -> AppResult<Criteria> {
     Ok(value)
 }
 
+fn scoped_materials<'a>(
+    materials: &'a [Draft],
+    ids: &[String],
+    filters: &CategoryFilters,
+) -> AppResult<Vec<(&'a Draft, Vec<&'a DraftItem>)>> {
+    ids.iter()
+        .map(|id| {
+            let material = materials
+                .iter()
+                .find(|d| &d.dataset_id == id)
+                .ok_or_else(|| {
+                    AppError::new(
+                        "DataUnavailable",
+                        "선택한 자료 파일을 읽지 못했어요.",
+                        false,
+                    )
+                })?;
+            let items = if let Some(categories) = filters.get(id) {
+                let requested: HashSet<_> = categories.iter().collect();
+                let mut found = HashSet::new();
+                let selected = material
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        let category = ExamCategory::from_value(item.supplement.get("category"));
+                        if !requested.contains(&category) {
+                            return false;
+                        }
+                        found.insert(category);
+                        true
+                    })
+                    .collect();
+                if found.len() != requested.len() {
+                    return Err(AppError::new(
+                        "CategoryUnavailable",
+                        "선택한 분야가 바뀌었어요. 자료와 분야를 다시 선택해주세요.",
+                        false,
+                    ));
+                }
+                selected
+            } else {
+                material.items.iter().collect()
+            };
+            Ok((material, items))
+        })
+        .collect()
+}
+
 impl AssessmentStore {
     pub fn list_datasets(&mut self) -> AppResult<Vec<DatasetSummary>> {
         let materials = self.materials()?;
         let mut result = Vec::new();
         for (position, d) in materials.into_iter().enumerate() {
             let mut targets = 0;
+            let mut category_indices = HashMap::new();
+            let mut categories: Vec<CategorySummary> = Vec::new();
             for i in &d.items {
                 if checked_progress(&self.db, &self.learner, &d.dataset_id, &i.id)?.target {
                     targets += 1;
                 }
+                let category = ExamCategory::from_value(i.supplement.get("category"));
+                let index = *category_indices.entry(category.clone()).or_insert_with(|| {
+                    let index = categories.len();
+                    categories.push(CategorySummary {
+                        category,
+                        question_count: 0,
+                    });
+                    index
+                });
+                categories[index].question_count += 1;
             }
             result.push(DatasetSummary {
                 dataset_id: d.dataset_id,
@@ -97,6 +180,7 @@ impl AssessmentStore {
                 position,
                 question_count: d.items.len(),
                 review_target_count: targets,
+                categories,
             });
         }
         Ok(result)
@@ -123,23 +207,15 @@ impl AssessmentStore {
     }
     pub fn preview_candidates(&mut self, r: CandidateRequest) -> AppResult<CandidatePreview> {
         exam::validate_scope(&r.dataset_ids, &r.review_mode)?;
+        exam::validate_categories(&r.dataset_ids, &r.category_filters)?;
         let materials = self.materials()?;
         let mut total = 0u32;
         let mut targets = 0u32;
-        for id in r.dataset_ids {
-            let d = materials
-                .iter()
-                .find(|d| d.dataset_id == id)
-                .ok_or_else(|| {
-                    AppError::new(
-                        "DataUnavailable",
-                        "선택한 자료 파일을 읽지 못했어요.",
-                        false,
-                    )
-                })?;
-            total += d.items.len() as u32;
-            for i in &d.items {
-                if checked_progress(&self.db, &self.learner, &id, &i.id)?.target {
+        for (material, items) in scoped_materials(&materials, &r.dataset_ids, &r.category_filters)?
+        {
+            total += items.len() as u32;
+            for i in items {
+                if checked_progress(&self.db, &self.learner, &material.dataset_id, &i.id)?.target {
                     targets += 1;
                 }
             }
@@ -188,19 +264,12 @@ impl AssessmentStore {
         }
         let mut titles = Vec::new();
         let mut candidates = Vec::new();
-        for dataset in &request.dataset_ids {
-            let d = materials
-                .iter()
-                .find(|d| &d.dataset_id == dataset)
-                .ok_or_else(|| {
-                    AppError::new(
-                        "DataUnavailable",
-                        "선택한 자료 파일을 읽지 못했어요.",
-                        false,
-                    )
-                })?;
+        for (d, items) in
+            scoped_materials(&materials, &request.dataset_ids, &request.category_filters)?
+        {
+            let dataset = &d.dataset_id;
             titles.push(d.title.clone());
-            for i in &d.items {
+            for i in items {
                 let c = json(&i.criteria)?;
                 let kind = match i.criteria {
                     Criteria::ShortAnswer { .. } => "short_answer",
@@ -228,6 +297,18 @@ impl AssessmentStore {
         )?;
         let now = Utc::now().to_rfc3339();
         tx.execute("INSERT INTO exams(exam_id,learner_id,status,revision,dataset_ids_json,dataset_titles_snapshot_json,question_count,count_mode,order_mode,review_mode,current_position,grading_rule_version,started_at,saved_at) VALUES (?1,?2,'in_progress',0,?3,?4,?5,?6,?7,?8,0,'mixed-v2',?9,?9)",params![request.exam_id,self.learner,json(&request.dataset_ids)?,json(&titles)?,selected.len() as i64,request.count_mode,request.order_mode,request.review_mode,now])?;
+        if !request.category_filters.is_empty() {
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS exam_category_filters (
+                exam_id TEXT PRIMARY KEY REFERENCES exams(exam_id) ON DELETE CASCADE,
+                filters_json TEXT NOT NULL
+            );",
+            )?;
+            tx.execute(
+                "INSERT INTO exam_category_filters VALUES (?1,?2)",
+                params![request.exam_id, json(&request.category_filters)?],
+            )?;
+        }
         for (position, index) in selected.into_iter().enumerate() {
             let (d, id, q, kind, c, _) = &candidates[index];
             checked_progress(&tx, &self.learner, d, id)?;

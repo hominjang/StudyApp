@@ -236,33 +236,25 @@ async fn list_datasets(state: tauri::State<'_, DbWorker>) -> AppResult<Vec<Datas
         .map_err(|_| AppError::new("StorageFailure", "학습 자료를 불러오지 못했어요.", true))?
 }
 
-fn app_paths(_app: &tauri::App) -> AppResult<AppPaths> {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .ok_or_else(AppError::inconsistent)?;
-    let (db_dir, initial_dir) = if cfg!(debug_assertions) {
+fn app_paths() -> AppResult<(AppPaths, Option<PathBuf>)> {
+    if cfg!(debug_assertions) {
         let tools = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tools");
-        (
-            std::env::var_os("STUDYAPP_DB_DIR")
+        let paths = AppPaths {
+            db_dir: std::env::var_os("STUDYAPP_DB_DIR")
                 .map(PathBuf::from)
                 .unwrap_or(tools.join("records-runtime")),
-            std::env::var_os("STUDYAPP_DATA_DIR")
+            initial_dir: std::env::var_os("STUDYAPP_DATA_DIR")
                 .map(PathBuf::from)
                 .unwrap_or(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data")),
-        )
-    } else {
-        let exe = std::env::current_exe().map_err(|_| AppError::inconsistent())?;
-        (
-            base.join("StudyApp"),
-            exe.parent()
-                .ok_or_else(AppError::inconsistent)?
-                .join("data"),
-        )
-    };
-    Ok(AppPaths {
-        db_dir,
-        initial_dir,
-    })
+        };
+        return Ok((paths, None));
+    }
+    let exe = std::env::current_exe()?;
+    let directory = exe.parent().ok_or_else(AppError::inconsistent)?;
+    let previous_records_dir = std::env::var_os("LOCALAPPDATA")
+        .filter(|base| !base.is_empty())
+        .map(|base| PathBuf::from(base).join("StudyApp"));
+    Ok((AppPaths::portable(directory), previous_records_dir))
 }
 
 pub fn run() {
@@ -273,8 +265,8 @@ pub fn run() {
             }
         }))
         .setup(|app| {
-            let paths = app_paths(app)?;
-            app.manage(DbWorker::start(paths)?);
+            let (paths, previous_records_dir) = app_paths()?;
+            app.manage(DbWorker::start(paths, previous_records_dir)?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

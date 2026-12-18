@@ -132,7 +132,7 @@ pub fn validate_package(package: &Package) -> AppResult<()> {
         }
     }
     if let Some(supplement) = &package.supplement {
-        validate_supplement(supplement, "1.0", &data.dataset_id, &ids)?;
+        validate_supplement(supplement, "1.0", &data.dataset_id, &ids, false)?;
     }
     Ok(())
 }
@@ -142,6 +142,7 @@ pub(crate) fn validate_supplement(
     version: &str,
     dataset_id: &str,
     ids: &HashSet<&str>,
+    allow_invalid_category: bool,
 ) -> AppResult<()> {
     if supplement.schema_version != version || supplement.dataset_id != dataset_id {
         return Err(AppError::validation("supplement.schema_version/dataset_id"));
@@ -165,6 +166,9 @@ pub(crate) fn validate_supplement(
             )));
         }
         for key in ["explanation", "example", "caution", "category"] {
+            if key == "category" && allow_invalid_category {
+                continue;
+            }
             if value.get(key).is_some_and(|v| !v.is_string()) {
                 return Err(AppError::validation(format!(
                     "supplement.items[{index}].{key}"

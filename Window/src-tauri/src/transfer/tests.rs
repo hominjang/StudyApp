@@ -61,6 +61,7 @@ fn begin(s: &mut RuntimeStore) -> String {
     s.start_exam(StartExamRequest {
         exam_id: Uuid::new_v4().to_string(),
         dataset_ids: vec!["seed".into()],
+        category_filters: Default::default(),
         count_mode: "all".into(),
         count: None,
         order_mode: "ordered".into(),

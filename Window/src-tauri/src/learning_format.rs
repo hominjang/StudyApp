@@ -253,6 +253,14 @@ pub fn parse_package(
     learning_bytes: &[u8],
     supplement_bytes: Option<&[u8]>,
 ) -> AppResult<ParsedPackage> {
+    parse_package_with_categories(learning_bytes, supplement_bytes, false)
+}
+
+pub(crate) fn parse_package_with_categories(
+    learning_bytes: &[u8],
+    supplement_bytes: Option<&[u8]>,
+    allow_invalid_category: bool,
+) -> AppResult<ParsedPackage> {
     let learning = parse_learning(learning_bytes)?;
     let (supplement, links) = if let Some(bytes) = supplement_bytes {
         let value = json(bytes, "supplement")?;
@@ -283,6 +291,7 @@ pub fn parse_package(
             &learning.schema_version,
             &learning.dataset_id,
             &ids,
+            allow_invalid_category,
         )?;
         if links.len() > MAX_ITEMS {
             return Err(AppError::validation("learning_links"));

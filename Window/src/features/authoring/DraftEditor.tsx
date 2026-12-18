@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { Draft, DraftItem, DraftReport, Issue, ItemKey, LearningStage } from '../../bridge/authoring';
 import { applyEditorChange, toEditorText } from '../exam/answerText';
-import { addItem, changeType, droppedFields, fieldIssue, firstLink, hasItemError, issueMessage, itemIssues, moveItem, otherSupplementKeys, preservedLinks, removeItem, setLink, setSupplementField, updateItem } from './draft';
-import type { ItemKind } from './draft';
+import { addItem, changeType, droppedFields, fieldIssue, firstLink, hasItemError, issueMessage, itemChanges, itemIssues, moveItem, moveItemTo, otherSupplementKeys, preservedLinks, removeItem, setLink, setSupplementField, updateItem } from './draft';
+import type { ItemChange, ItemKind } from './draft';
 
 // 자료 ID·문항 ID는 앱이 관리하며 화면에 표시하지 않는다(2026-11-27 결정).
 function Problem({ issue }: { issue?: Issue }) {
@@ -53,7 +53,26 @@ function LinkEditor({ draft, item, issues, onChange }: { draft: Draft; item: Dra
   </details>;
 }
 
-function ItemForm({ draft, index, issues, persisted, onChange }: { draft: Draft; index: number; issues: readonly Issue[]; persisted: ReadonlySet<string>; onChange: (draft: Draft) => void }) {
+export function ChangeTags({ change }: { change?: ItemChange }) {
+  return <span className="author-change-tags">{change?.added && <span className="author-change-tag added">추가됨</span>}{change?.modified && <span className="author-change-tag modified">수정됨</span>}{change?.moved && <span className="author-change-tag moved">순서 변경</span>}</span>;
+}
+
+export function MoveItemControl({ position, total, onMove }: { position: number; total: number; onMove: (position: number) => void }) {
+  const [target, setTarget] = useState(String(position));
+  const [error, setError] = useState(false);
+  function move() {
+    const value = Number(target);
+    if (!/^\d+$/.test(target) || !Number.isSafeInteger(value) || value < 1 || value > total) { setError(true); return; }
+    setError(false); onMove(value);
+  }
+  return <div className="author-move-control">
+    <label className="author-field">이동할 문항 번호<input type="number" min={1} max={total} step={1} value={target} aria-invalid={error} onChange={event => { setTarget(event.target.value); setError(false); }} /></label>
+    <button type="button" className="secondary-button" disabled={total <= 1 || target === String(position)} onClick={move}>해당 번호로 이동</button>
+    {error && <small className="field-error" role="alert">1~{total} 사이의 정수로 입력해주세요.</small>}
+  </div>;
+}
+
+function ItemForm({ draft, index, issues, persisted, change, onChange }: { draft: Draft; index: number; issues: readonly Issue[]; persisted: ReadonlySet<string>; change?: ItemChange; onChange: (draft: Draft) => void }) {
   const item = draft.items[index];
   const path = `items[${index}]`;
   const set = (next: DraftItem) => onChange(updateItem(draft, index, next));
@@ -62,7 +81,7 @@ function ItemForm({ draft, index, issues, persisted, onChange }: { draft: Draft;
   const criteria = item.criteria;
   const others = otherSupplementKeys(item);
   return <section className="author-item" aria-label={`${index + 1}번 문항 편집`}>
-    <div className="author-item-heading"><h2>{index + 1}번 문항</h2></div>
+    <div className="author-item-heading"><h2>{index + 1}번 문항</h2><ChangeTags change={change}/></div>
     <Problem issue={fieldIssue(issues, `${path}.id`)} />
     <fieldset className="author-type"><legend>유형</legend>
       {(['short_answer', 'descriptive'] as ItemKind[]).map((kind) => <label key={kind}><input type="radio" name={`type-${item.id}`} checked={criteria.type === kind} onChange={() => onChange(changeType(draft, index, kind, persisted))} /> {kind === 'short_answer' ? '단답형 (자동 채점)' : '서술형 (직접 평가)'}</label>)}
@@ -93,6 +112,7 @@ function ItemForm({ draft, index, issues, persisted, onChange }: { draft: Draft;
     </details>
     <LinkEditor draft={draft} item={item} issues={issues} onChange={onChange} />
     <div className="author-item-actions">
+      <MoveItemControl key={`${item.id}-${index}`} position={index + 1} total={draft.items.length} onMove={position => onChange(moveItemTo(draft, index, position - 1))}/>
       <button type="button" className="secondary-button" disabled={index === 0} onClick={() => onChange(moveItem(draft, index, -1))}>위로 이동</button>
       <button type="button" className="secondary-button" disabled={index === draft.items.length - 1} onClick={() => onChange(moveItem(draft, index, 1))}>아래로 이동</button>
       <button type="button" className="secondary-button" disabled={draft.items.length <= 1} onClick={() => onChange(removeItem(draft, index))}>문항 삭제</button>
@@ -100,12 +120,13 @@ function ItemForm({ draft, index, issues, persisted, onChange }: { draft: Draft;
   </section>;
 }
 
-export function DraftEditor({ draft, report, persisted, onChange }: { draft: Draft; report: DraftReport | null; persisted: ReadonlySet<string>; onChange: (draft: Draft) => void }) {
+export function DraftEditor({ draft, report, persisted, baseline = draft, onChange }: { draft: Draft; report: DraftReport | null; persisted: ReadonlySet<string>; baseline?: Draft | null; onChange: (draft: Draft) => void }) {
   const [selected, setSelected] = useState(0);
   const index = Math.min(selected, draft.items.length - 1);
   const issues = report ? [...report.errors, ...report.warnings] : [];
   const preserved = preservedLinks(draft);
   const dropped = droppedFields(draft);
+  const changes = itemChanges(draft, baseline);
   function change(next: Draft) {
     if (next.items.length > draft.items.length) setSelected(next.items.length - 1);
     else if (next.items.length < draft.items.length) setSelected(Math.max(0, index - 1));
@@ -116,17 +137,18 @@ export function DraftEditor({ draft, report, persisted, onChange }: { draft: Dra
     <fieldset className="author-dataset"><legend>자료</legend>
       <LineField label="자료명" value={draft.title} maxLength={4096} issue={fieldIssue(issues, 'title')} onChange={(title) => onChange({ ...draft, title })} />
       <Problem issue={fieldIssue(issues, 'dataset_id')} />
+      <p className="section-description">추가됨·수정됨·순서 변경 표시는 편집을 시작한 상태 또는 마지막 저장 상태와 비교해요. 저장하면 초기화돼요.</p>
       {preserved > 0 && <p className="section-description">목록에 없는 문항의 기초 연결 {preserved}개는 그대로 보존해요.</p>}
       {dropped > 0 && <p className="section-description">앱이 쓰지 않는 필드 {dropped}개는 저장할 때 빠져요. 원래 파일은 version 폴더 백업에 남아요.</p>}
     </fieldset>
     <div className="author-grid">
       <nav className="author-items" aria-label="문항 목록">
         <ol>{draft.items.map((item, i) => <li key={item.id}><button type="button" className={i === index ? 'author-item-button active' : 'author-item-button'} aria-current={i === index ? 'true' : undefined} onClick={() => setSelected(i)}>
-          <span>{i + 1}. {item.criteria.type === 'short_answer' ? '단답' : '서술'}</span><span className="author-item-question">{item.question.trim() ? item.question.slice(0, 60) : '(질문을 입력하세요)'}</span>{hasItemError(draft, report, i) && <span className="author-item-error">오류</span>}
+          <span>{i + 1}. {item.criteria.type === 'short_answer' ? '단답' : '서술'}</span><ChangeTags change={changes.get(item.id)}/><span className="author-item-question">{item.question.trim() ? item.question.slice(0, 60) : '(질문을 입력하세요)'}</span>{hasItemError(draft, report, i) && <span className="author-item-error">오류</span>}
         </button></li>)}</ol>
         <div className="author-add"><button type="button" className="secondary-button" disabled={draft.items.length >= 10000} onClick={() => change(addItem(draft, 'short_answer'))}>단답형 추가</button><button type="button" className="secondary-button" disabled={draft.items.length >= 10000} onClick={() => change(addItem(draft, 'descriptive'))}>서술형 추가</button></div>
       </nav>
-      {draft.items[index] && <ItemForm draft={draft} index={index} persisted={persisted} issues={itemIssues(draft, issues, index)} onChange={change} />}
+      {draft.items[index] && <ItemForm draft={draft} index={index} persisted={persisted} change={changes.get(draft.items[index].id)} issues={itemIssues(draft, issues, index)} onChange={change} />}
     </div>
   </div>;
 }
