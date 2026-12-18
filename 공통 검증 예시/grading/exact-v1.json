@@ -1,0 +1,163 @@
+{
+  "format": "studyapp-fixture-1",
+  "rule": "grading/exact-v1",
+  "description": "단답형 exact-v1: 정규화·대소문자 변환 없이 대표 정답 또는 허용 표기와 완전히 같으면 정답",
+  "cases": [
+    {
+      "name": "대표 정답과 일치",
+      "input": {
+        "response": "가상 정답",
+        "answer": "가상 정답",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "correct",
+          "reason": null
+        }
+      }
+    },
+    {
+      "name": "허용 표기와 일치",
+      "input": {
+        "response": "가상답",
+        "answer": "가상 정답",
+        "accepted_answers": [
+          "가상답"
+        ]
+      },
+      "expected": {
+        "ok": {
+          "judgement": "correct",
+          "reason": null
+        }
+      }
+    },
+    {
+      "name": "대소문자가 다르면 오답",
+      "input": {
+        "response": "Abc",
+        "answer": "abc",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "no_match"
+        }
+      }
+    },
+    {
+      "name": "뒤 공백이 있으면 오답",
+      "input": {
+        "response": "abc ",
+        "answer": "abc",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "no_match"
+        }
+      }
+    },
+    {
+      "name": "단어 사이 공백 수가 다르면 오답",
+      "input": {
+        "response": "a  b",
+        "answer": "a b",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "no_match"
+        }
+      }
+    },
+    {
+      "name": "빈 답은 미응답",
+      "input": {
+        "response": "",
+        "answer": "abc",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "unanswered"
+        }
+      }
+    },
+    {
+      "name": "전각 공백만은 미응답",
+      "input": {
+        "response": "\u3000",
+        "answer": "abc",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "unanswered"
+        }
+      }
+    },
+    {
+      "name": "줄바꿈과 탭만은 미응답",
+      "input": {
+        "response": "\n\t",
+        "answer": "abc",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "unanswered"
+        }
+      }
+    },
+    {
+      "name": "폭 없는 공백만은 미응답이 아니다",
+      "input": {
+        "response": "\u200b",
+        "answer": "abc",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "no_match"
+        }
+      }
+    },
+    {
+      "name": "조합형 한글은 완성형 정답과 다르다(정규화 안 함)",
+      "input": {
+        "response": "가",
+        "answer": "가",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "no_match"
+        }
+      }
+    },
+    {
+      "name": "전각 영문은 반각 정답과 다르다",
+      "input": {
+        "response": "ａｂｃ",
+        "answer": "abc",
+        "accepted_answers": []
+      },
+      "expected": {
+        "ok": {
+          "judgement": "incorrect",
+          "reason": "no_match"
+        }
+      }
+    }
+  ]
+}

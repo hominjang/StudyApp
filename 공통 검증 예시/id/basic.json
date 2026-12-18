@@ -1,0 +1,160 @@
+{
+  "format": "studyapp-fixture-1",
+  "rule": "id",
+  "description": "자료·문항 ID: ASCII 소문자·숫자 구간을 하이픈 하나로 잇고 1~64자",
+  "cases": [
+    {
+      "name": "소문자 한 글자",
+      "input": {
+        "value": "a"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "숫자 한 글자",
+      "input": {
+        "value": "0"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "하이픈으로 이은 구간",
+      "input": {
+        "value": "a-0"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "64자",
+      "input": {
+        "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "65자",
+      "input": {
+        "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "빈 문자열",
+      "input": {
+        "value": ""
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "대문자",
+      "input": {
+        "value": "Upper"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "밑줄",
+      "input": {
+        "value": "a_b"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "연속 하이픈",
+      "input": {
+        "value": "a--b"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "하이픈으로 시작",
+      "input": {
+        "value": "-a"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "하이픈으로 끝남",
+      "input": {
+        "value": "a-"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "공백",
+      "input": {
+        "value": "a b"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "줄바꿈",
+      "input": {
+        "value": "a\n"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "널 문자",
+      "input": {
+        "value": "a\u0000"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "라틴 확장 문자",
+      "input": {
+        "value": "é"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "전각 소문자",
+      "input": {
+        "value": "ａ"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "한글",
+      "input": {
+        "value": "가"
+      },
+      "expected": {
+        "ok": false
+      }
+    }
+  ]
+}

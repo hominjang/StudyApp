@@ -1,0 +1,151 @@
+{
+  "format": "studyapp-fixture-1",
+  "rule": "answer-format",
+  "description": "단답형 대표 정답·허용 표기: 앞뒤 공백·줄바꿈 금지, 공백으로 나눈 단어 4개 이하",
+  "cases": [
+    {
+      "name": "네 단어",
+      "input": {
+        "value": "one two three four"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "다섯 단어",
+      "input": {
+        "value": "one two three four five"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "한글 두 단어",
+      "input": {
+        "value": "가나 다라"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "전각 공백으로 나눈 두 단어",
+      "input": {
+        "value": "a\u3000b"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "줄바꿈 없는 공백(NBSP)으로 나눈 다섯 단어",
+      "input": {
+        "value": "a\u00a0b\u00a0c\u00a0d\u00a0e"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "탭으로 나눈 두 단어",
+      "input": {
+        "value": "a\tb"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "앞 공백",
+      "input": {
+        "value": " value"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "뒤 공백",
+      "input": {
+        "value": "value "
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "앞 전각 공백",
+      "input": {
+        "value": "\u3000a"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "줄바꿈 포함",
+      "input": {
+        "value": "one\ntwo"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "CR 포함",
+      "input": {
+        "value": "one\rtwo"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "U+2028 포함",
+      "input": {
+        "value": "one\u2028two"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "U+0085 포함",
+      "input": {
+        "value": "one\u0085two"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "빈 문자열",
+      "input": {
+        "value": ""
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "공백만",
+      "input": {
+        "value": " \t"
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "폭 없는 공백(U+200B)만은 글자로 본다",
+      "input": {
+        "value": "\u200b"
+      },
+      "expected": {
+        "ok": true
+      }
+    }
+  ]
+}

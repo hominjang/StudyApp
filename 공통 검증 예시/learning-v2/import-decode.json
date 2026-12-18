@@ -1,0 +1,77 @@
+{
+  "format": "studyapp-fixture-1",
+  "rule": "learning-v2/import-decode",
+  "description": "가져오기 파일 읽기: 16 MiB 상한, 올바른 UTF-8만 허용, 맨 앞 BOM 하나 제거. JSON 해석 전 단계",
+  "cases": [
+    {
+      "name": "일반 UTF-8",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "ok": {
+          "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+        }
+      }
+    },
+    {
+      "name": "BOM 하나는 떼어 낸다",
+      "input": {
+        "bytes_hex": "efbbbf7b22736368656d615f76657273696f6e223a22322e30222c22646174617365745f6964223a2273616d706c652d736574222c227469746c65223a22eab080ec838120ec9e90eba38c222c226974656d73223a5b7b2274797065223a2273686f72745f616e73776572222c226964223a22712d31222c227175657374696f6e223a22eab080ec838120eca788ebacb82031222c22616e73776572223a22eab080ec838120eca095eb8bb5227d5d7d"
+      },
+      "expected": {
+        "ok": {
+          "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+        }
+      }
+    },
+    {
+      "name": "BOM 두 개면 하나만 뗀다",
+      "input": {
+        "bytes_hex": "efbbbfefbbbf7b7d"
+      },
+      "expected": {
+        "ok": {
+          "text": "\ufeff{}"
+        }
+      }
+    },
+    {
+      "name": "잘못된 UTF-8",
+      "input": {
+        "bytes_hex": "7b22ff227d"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": null
+        }
+      }
+    },
+    {
+      "name": "정확히 16 MiB",
+      "input": {
+        "text": "{}",
+        "pad_to_bytes": 16777216
+      },
+      "expected": {
+        "ok": {
+          "byte_length": 16777216
+        }
+      }
+    },
+    {
+      "name": "16 MiB + 1바이트",
+      "input": {
+        "text": "{}",
+        "pad_to_bytes": 16777217
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": null
+        }
+      }
+    }
+  ]
+}

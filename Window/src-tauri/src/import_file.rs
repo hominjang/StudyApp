@@ -146,4 +146,20 @@ mod tests {
         assert!(read_selected(&path).is_err());
         assert!(read_selected(&root.path().join("missing.json")).is_err());
     }
+    #[test]
+    fn import_decode_matches_common_fixtures() {
+        use crate::common_fixtures::{check, error_value, input_bytes};
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("synthetic.json");
+        check("learning-v2/import-decode.json", "learning-v2/import-decode", |input| {
+            std::fs::write(&path, input_bytes(input)).unwrap();
+            match read_selected(&path) {
+                Ok(file) if file.content.len() > 1024 => {
+                    serde_json::json!({ "ok": { "byte_length": file.content.len() } })
+                }
+                Ok(file) => serde_json::json!({ "ok": { "text": file.content } }),
+                Err(error) => error_value(&error),
+            }
+        });
+    }
 }

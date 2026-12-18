@@ -1,0 +1,345 @@
+{
+  "format": "studyapp-fixture-1",
+  "rule": "learning-v2/parse",
+  "description": "2.0 학습 파일 해석과 검증. 입력은 파일 바이트이며 BOM을 떼지 않는다",
+  "cases": [
+    {
+      "name": "단답형 한 문항",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "ok": {
+          "dataset_id": "sample-set",
+          "item_count": 1
+        }
+      }
+    },
+    {
+      "name": "단답형과 서술형",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\",\"accepted_answers\":[\"가상답\"]},{\"type\":\"descriptive\",\"id\":\"q-2\",\"question\":\"가상 서술 질문\",\"reference_answer\":\"가상 참고 답안\",\"key_points\":[\"가상 핵심 1\",\"가상 핵심 2\"]}]}"
+      },
+      "expected": {
+        "ok": {
+          "dataset_id": "sample-set",
+          "item_count": 2
+        }
+      }
+    },
+    {
+      "name": "모르는 최상위 필드",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}],\"extra\":1}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    },
+    {
+      "name": "문항의 모르는 필드",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\",\"note\":\"x\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    },
+    {
+      "name": "최상위 필드 중복",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    },
+    {
+      "name": "문항 필드 중복",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    },
+    {
+      "name": "짝 없는 서로게이트 이스케이프",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 \\ud800 질문\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    },
+    {
+      "name": "문항 유형 없음",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    },
+    {
+      "name": "BOM으로 시작",
+      "input": {
+        "bytes_hex": "efbbbf7b22736368656d615f76657273696f6e223a22322e30222c22646174617365745f6964223a2273616d706c652d736574222c227469746c65223a22eab080ec838120ec9e90eba38c222c226974656d73223a5b7b2274797065223a2273686f72745f616e73776572222c226964223a22712d31222c227175657374696f6e223a22eab080ec838120eca788ebacb82031222c22616e73776572223a22eab080ec838120eca095eb8bb5227d5d7d"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    },
+    {
+      "name": "잘못된 UTF-8 바이트",
+      "input": {
+        "bytes_hex": "7b22736368656d615f76657273696f6e223a22322e30222c22646174617365745f6964223a2273616d706c652d736574222c227469746c65223a22eab080ec8381ff222c226974656d73223a5b7b2274797065223a2273686f72745f616e73776572222c226964223a22712d31222c227175657374696f6e223a22eab080ec838120eca788ebacb82031222c22616e73776572223a22eab080ec838120eca095eb8bb5227d5d7d"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    },
+    {
+      "name": "지원하지 않는 버전",
+      "input": {
+        "text": "{\"schema_version\":\"3.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "UnsupportedFormat",
+          "field_path": null
+        }
+      }
+    },
+    {
+      "name": "버전 없음",
+      "input": {
+        "text": "{\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "schema_version"
+        }
+      }
+    },
+    {
+      "name": "자료 ID 형식 오류",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"Bad\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "dataset_id/items"
+        }
+      }
+    },
+    {
+      "name": "문항 없음",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "dataset_id/items"
+        }
+      }
+    },
+    {
+      "name": "문항 ID 중복",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"},{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[1].id"
+        }
+      }
+    },
+    {
+      "name": "문항 ID 형식 오류",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"Q_1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[0].id"
+        }
+      }
+    },
+    {
+      "name": "제목이 공백뿐",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"\u3000\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "title"
+        }
+      }
+    },
+    {
+      "name": "질문이 공백뿐",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\" \\t\",\"answer\":\"가상 정답\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[0].question"
+        }
+      }
+    },
+    {
+      "name": "정답 앞 공백",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\" 가상\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[0].criteria"
+        }
+      }
+    },
+    {
+      "name": "정답 다섯 단어",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"a b c d e\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[0].criteria"
+        }
+      }
+    },
+    {
+      "name": "허용 표기 64개",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\",\"accepted_answers\":[\"alt-0\",\"alt-1\",\"alt-2\",\"alt-3\",\"alt-4\",\"alt-5\",\"alt-6\",\"alt-7\",\"alt-8\",\"alt-9\",\"alt-10\",\"alt-11\",\"alt-12\",\"alt-13\",\"alt-14\",\"alt-15\",\"alt-16\",\"alt-17\",\"alt-18\",\"alt-19\",\"alt-20\",\"alt-21\",\"alt-22\",\"alt-23\",\"alt-24\",\"alt-25\",\"alt-26\",\"alt-27\",\"alt-28\",\"alt-29\",\"alt-30\",\"alt-31\",\"alt-32\",\"alt-33\",\"alt-34\",\"alt-35\",\"alt-36\",\"alt-37\",\"alt-38\",\"alt-39\",\"alt-40\",\"alt-41\",\"alt-42\",\"alt-43\",\"alt-44\",\"alt-45\",\"alt-46\",\"alt-47\",\"alt-48\",\"alt-49\",\"alt-50\",\"alt-51\",\"alt-52\",\"alt-53\",\"alt-54\",\"alt-55\",\"alt-56\",\"alt-57\",\"alt-58\",\"alt-59\",\"alt-60\",\"alt-61\",\"alt-62\",\"alt-63\"]}]}"
+      },
+      "expected": {
+        "ok": {
+          "dataset_id": "sample-set",
+          "item_count": 1
+        }
+      }
+    },
+    {
+      "name": "허용 표기 65개",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\",\"accepted_answers\":[\"alt-0\",\"alt-1\",\"alt-2\",\"alt-3\",\"alt-4\",\"alt-5\",\"alt-6\",\"alt-7\",\"alt-8\",\"alt-9\",\"alt-10\",\"alt-11\",\"alt-12\",\"alt-13\",\"alt-14\",\"alt-15\",\"alt-16\",\"alt-17\",\"alt-18\",\"alt-19\",\"alt-20\",\"alt-21\",\"alt-22\",\"alt-23\",\"alt-24\",\"alt-25\",\"alt-26\",\"alt-27\",\"alt-28\",\"alt-29\",\"alt-30\",\"alt-31\",\"alt-32\",\"alt-33\",\"alt-34\",\"alt-35\",\"alt-36\",\"alt-37\",\"alt-38\",\"alt-39\",\"alt-40\",\"alt-41\",\"alt-42\",\"alt-43\",\"alt-44\",\"alt-45\",\"alt-46\",\"alt-47\",\"alt-48\",\"alt-49\",\"alt-50\",\"alt-51\",\"alt-52\",\"alt-53\",\"alt-54\",\"alt-55\",\"alt-56\",\"alt-57\",\"alt-58\",\"alt-59\",\"alt-60\",\"alt-61\",\"alt-62\",\"alt-63\",\"alt-64\"]}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[0].criteria"
+        }
+      }
+    },
+    {
+      "name": "정답 4096바이트(한글 1365자+영문 1자)",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가a\"}]}"
+      },
+      "expected": {
+        "ok": {
+          "dataset_id": "sample-set",
+          "item_count": 1
+        }
+      }
+    },
+    {
+      "name": "정답 4098바이트(한글 1366자, UTF-16으로는 1366단위)",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\"}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[0].criteria"
+        }
+      }
+    },
+    {
+      "name": "서술형 핵심 내용 없음",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"descriptive\",\"id\":\"q-1\",\"question\":\"가상 서술 질문\",\"reference_answer\":\"가상 참고 답안\",\"key_points\":[]}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[0].criteria"
+        }
+      }
+    },
+    {
+      "name": "서술형 참고 답안이 공백뿐",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"descriptive\",\"id\":\"q-1\",\"question\":\"가상 서술 질문\",\"reference_answer\":\"\u3000\",\"key_points\":[\"가상 핵심 1\",\"가상 핵심 2\"]}]}"
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "items[0].criteria"
+        }
+      }
+    },
+    {
+      "name": "정확히 16 MiB",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}",
+        "pad_to_bytes": 16777216
+      },
+      "expected": {
+        "ok": {
+          "dataset_id": "sample-set",
+          "item_count": 1
+        }
+      }
+    },
+    {
+      "name": "16 MiB + 1바이트",
+      "input": {
+        "text": "{\"schema_version\":\"2.0\",\"dataset_id\":\"sample-set\",\"title\":\"가상 자료\",\"items\":[{\"type\":\"short_answer\",\"id\":\"q-1\",\"question\":\"가상 질문 1\",\"answer\":\"가상 정답\"}]}",
+        "pad_to_bytes": 16777217
+      },
+      "expected": {
+        "error": {
+          "code": "ValidationError",
+          "field_path": "learning"
+        }
+      }
+    }
+  ]
+}

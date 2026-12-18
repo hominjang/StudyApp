@@ -1,6 +1,8 @@
 pub mod assessment;
 mod authoring;
 #[cfg(test)]
+mod common_fixtures;
+#[cfg(test)]
 mod db_upgrade;
 mod error;
 mod exam;

@@ -16,6 +16,7 @@
 | 현재 자료 작성·편집과 두 가지 저장 | [자료 작성·편집](Window/사용안내/04_자료작성과편집.md) |
 | Android Kotlin 앱의 1차 범위와 설계 순서 | [초기 구현 결정](Android/작업계획/03_초기구현결정.md) · [설계 진행 계획](Android/작업계획/01_설계진행계획.md) |
 | Android 구현 계획과 설계 | [Android](Android/README.md) |
+| Windows·Android가 함께 읽는 공통 규칙 예시 | [공통 검증 예시](<공통 검증 예시/README.md>) |
 | Windows 구현 계획과 설계 | [Window](Window/README.md) |
 | 공통 목적·원칙·데이터와 학습 규칙 | [공통 개발 문서](<공통 개발 문서/README.md>) |
 | 실제 자료를 Git에서 제외하는 기준과 로컬 준비 | [데이터와 Git 관리 원칙](<공통 개발 문서/개발원칙/01_실제데이터와Git관리.md>) |

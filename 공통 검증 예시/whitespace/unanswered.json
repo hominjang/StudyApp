@@ -1,0 +1,313 @@
+{
+  "format": "studyapp-fixture-1",
+  "rule": "whitespace",
+  "description": "미응답 판정: 빈 문자열이거나 공통 공백 25자로만 이루어짐. Kotlin isWhitespace와 범위가 다르다",
+  "cases": [
+    {
+      "name": "빈 문자열은 미응답",
+      "input": {
+        "value": ""
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+0009 하나는 미응답",
+      "input": {
+        "value": "\t"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+000A 하나는 미응답",
+      "input": {
+        "value": "\n"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+000B 하나는 미응답",
+      "input": {
+        "value": "\u000b"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+000C 하나는 미응답",
+      "input": {
+        "value": "\f"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+000D 하나는 미응답",
+      "input": {
+        "value": "\r"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+0020 하나는 미응답",
+      "input": {
+        "value": " "
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+0085 하나는 미응답",
+      "input": {
+        "value": "\u0085"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+00A0 하나는 미응답",
+      "input": {
+        "value": "\u00a0"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+1680 하나는 미응답",
+      "input": {
+        "value": "\u1680"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2000 하나는 미응답",
+      "input": {
+        "value": "\u2000"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2001 하나는 미응답",
+      "input": {
+        "value": "\u2001"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2002 하나는 미응답",
+      "input": {
+        "value": "\u2002"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2003 하나는 미응답",
+      "input": {
+        "value": "\u2003"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2004 하나는 미응답",
+      "input": {
+        "value": "\u2004"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2005 하나는 미응답",
+      "input": {
+        "value": "\u2005"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2006 하나는 미응답",
+      "input": {
+        "value": "\u2006"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2007 하나는 미응답",
+      "input": {
+        "value": "\u2007"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2008 하나는 미응답",
+      "input": {
+        "value": "\u2008"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2009 하나는 미응답",
+      "input": {
+        "value": "\u2009"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+200A 하나는 미응답",
+      "input": {
+        "value": "\u200a"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2028 하나는 미응답",
+      "input": {
+        "value": "\u2028"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+2029 하나는 미응답",
+      "input": {
+        "value": "\u2029"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+202F 하나는 미응답",
+      "input": {
+        "value": "\u202f"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+205F 하나는 미응답",
+      "input": {
+        "value": "\u205f"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "U+3000 하나는 미응답",
+      "input": {
+        "value": "\u3000"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "여러 공백 혼합은 미응답",
+      "input": {
+        "value": " \u3000\t\u00a0\n"
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "글자가 있으면 응답",
+      "input": {
+        "value": " a "
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "U+001C는 공백이 아니다",
+      "input": {
+        "value": " \u001c "
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "U+001D는 공백이 아니다",
+      "input": {
+        "value": " \u001d "
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "U+001E는 공백이 아니다",
+      "input": {
+        "value": " \u001e "
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "U+001F는 공백이 아니다",
+      "input": {
+        "value": " \u001f "
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "U+200B는 공백이 아니다",
+      "input": {
+        "value": " \u200b "
+      },
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "U+FEFF는 공백이 아니다",
+      "input": {
+        "value": " \ufeff "
+      },
+      "expected": {
+        "ok": false
+      }
+    }
+  ]
+}
