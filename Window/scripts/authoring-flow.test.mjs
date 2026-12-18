@@ -18,7 +18,7 @@ async function compile(relative) {
   } });
   return (Array.isArray(output) ? output : [output]).flatMap(bundle => bundle.output).find(item => item.type === 'chunk').code;
 }
-const compiled = Object.fromEntries(await Promise.all(['AuthoringWorkspace.tsx','DraftEditor.tsx','draft.ts','../exam/DatasetScopeCard.tsx','../exam/AnswerInput.tsx','../exam/ExamWorkspace.tsx'].map(async file => [file, await compile(file)])));
+const compiled = Object.fromEntries(await Promise.all(['AuthoringWorkspace.tsx','DraftEditor.tsx','draft.ts','../exam/DatasetScopeCard.tsx','../exam/AnswerInput.tsx','../exam/ExamWorkspace.tsx','../exam/PendingExams.tsx','../exam/StudyWorkspace.tsx','../exam/StudyItemEditor.tsx','../exam/MixedResultWorkspace.tsx'].map(async file => [file, await compile(file)])));
 const plain = value => JSON.parse(JSON.stringify(value));
 function harness(file, name, props = {}, invoke = async () => { throw new Error('Unexpected IPC'); }) {
   const state = []; let cursor = 0; let changed = false; let effects = []; let tree;
@@ -41,7 +41,7 @@ function harness(file, name, props = {}, invoke = async () => { throw new Error(
   hooks.useLayoutEffect = hooks.useEffect;
   const module={exports:{}};
   runInNewContext(compiled[file],{module,exports:module.exports,require:name=>name==='react'?hooks:name==='@tauri-apps/api/core'?{invoke}:require(name),
-    crypto:globalThis.crypto,performance:globalThis.performance,setTimeout:()=>0,clearTimeout(){}});
+    crypto:globalThis.crypto,performance:globalThis.performance,window:{scrollTo(){}},setTimeout:()=>0,clearTimeout(){}});
   function render() {
     for(let i=0;i<30;i++) {
       changed=false;cursor=0;effects=[];tree=module.exports[name](props);
@@ -62,6 +62,77 @@ const saveStatus=tree=>elements(tree).find(e=>e.props?.role==='status'&&e.props.
 const short=id=>({id,question:`Synthetic ${id}`,criteria:{type:'short_answer',answer:'alpha',accepted_answers:[]},supplement:{},had_supplement:false,extra:{}});
 const sample=()=>({base_version:'2.0',dataset_id:'synthetic',title:'Synthetic',items:['a','b','c','d','e'].map(short),dataset_metadata:null,learning_links:[{item_id:'e',prerequisites:[{dataset_id:'synthetic',item_id:'a'}],stage:null}],extra_learning:{},extra_supplement:{}});
 const helpers=harness('draft.ts','unused').exports;
+
+test('저장한 시험의 종료는 확인한 경우에만 해당 시험을 제출하도록 요청한다', async () => {
+  const actions = [];
+  const view = harness('../exam/PendingExams.tsx','UnfinishedExamActions',{
+    exam:{exam_id:'synthetic',question_count:3,answered_count:1},busy:false,
+    onResume:id=>actions.push(['resume',id]),onEnd:id=>actions.push(['end',id]),
+  });
+  let tree = view.render();
+  tree = await view.act(()=>button(tree,'이어 풀기').props.onClick());
+  tree = await view.act(()=>button(tree,'시험 종료 하기').props.onClick());
+  assert.ok(find(tree,'ModalDialog'));
+  assert.deepEqual(actions,[['resume','synthetic']]);
+  tree = await view.act(()=>button(tree,'취소').props.onClick());
+  assert.equal(find(tree,'ModalDialog'),undefined);
+  tree = await view.act(()=>button(tree,'시험 종료 하기').props.onClick());
+  tree = await view.act(()=>button(tree,'종료 및 제출').props.onClick());
+  assert.deepEqual(actions,[['resume','synthetic'],['end','synthetic']]);
+});
+
+test('자료 학습의 분야·검색은 함께 전달되고 자료 또는 분야가 바뀌면 페이지가 초기화된다', async () => {
+  const requests = [];
+  const field = {kind:'named',name:'Core'};
+  const view = harness('../exam/StudyWorkspace.tsx','StudyWorkspace',{
+    ready:true,datasets:[{dataset_id:'one',title:'One',question_count:25,categories:[{category:field,question_count:22},{category:{kind:'unclassified'},question_count:3}]},
+      {dataset_id:'two',title:'Two',question_count:1,categories:[{category:{kind:'unclassified'},question_count:1}]}],
+    refresh:0,initialDatasetId:'one',onBusy(){},guardRef:{current:null},
+  },async(command,{request})=>{
+    assert.equal(command,'browse_study_materials');requests.push(plain(request));
+    return {total:25,offset:request.offset,limit:20,items:[]};
+  });
+  let tree = view.render();
+  tree = await view.act(async()=>{});
+  const selects = () => elements(tree).filter(e=>e.type==='select');
+  assert.equal(selects().length,2);
+  tree = await view.act(()=>button(tree,'다음 페이지').props.onClick());
+  assert.equal(requests.at(-1).offset,20);
+  tree = await view.act(()=>selects()[1].props.onChange({target:{value:'named:Core'}}));
+  assert.deepEqual(requests.at(-1),{dataset_id:'one',category:field,search:'',offset:0,limit:20});
+  tree = await view.act(()=>elements(tree).find(e=>e.type==='input'&&e.props.type==='search').props.onChange({target:{value:'Synthetic'}}));
+  tree = await view.act(()=>elements(tree).find(e=>e.type==='form').props.onSubmit({preventDefault(){}}));
+  assert.deepEqual(requests.at(-1),{dataset_id:'one',category:field,search:'Synthetic',offset:0,limit:20});
+  tree = await view.act(()=>selects()[0].props.onChange({target:{value:'two'}}));
+  assert.equal(selects().length,1);
+  assert.deepEqual(requests.at(-1),{dataset_id:'two',category:null,search:'Synthetic',offset:0,limit:20});
+});
+
+test('평가 화면은 출제 ID로 현재 답·해설을 열고 저장 중 화면 이동을 막으며 평가 기준을 보존한다', async () => {
+  const calls=[];
+  const guardRef={current:null};
+  const snapshot={type:'short_answer',answer:'alpha',accepted_answers:[]};
+  const current={material_hash:'hash-current',dataset_id:'one',item_id:'question',dataset_revision:1,dataset_title:'Synthetic',question:'Synthetic question',criteria:{...snapshot,answer:'beta'},explanation:'Synthetic explanation'};
+  const result={exam_id:'synthetic',dataset_titles:['Synthetic'],assessment_status:'complete',counts:{correct:1,partial:0,incorrect:0,ungraded:0},items:[{position:0,dataset_id:'one',item_id:'question',question:'Synthetic question',criteria:snapshot,response_text:'alpha',judgement:'correct',original_judgement:'correct',incorrect_reason:null,is_review_target:false,correct_streak:0,assessment_revision:1}]};
+  const view=harness('../exam/MixedResultWorkspace.tsx','MixedResultWorkspace',{
+    result,guardRef,onBusy(){},onUpdate(){},onHistory(){},onPrepare(){},
+  },async(command,{request})=>{
+    calls.push([command,plain(request)]);return {total:1,offset:0,limit:1,items:[current]};
+  });
+  let tree=view.render();
+  tree=await view.act(()=>button(tree,'정답·해설 수정').props.onClick());
+  await assert.rejects(guardRef.current.prepareToLeave(),/정답·해설 수정/);
+  tree=await view.act(async()=>{});
+  assert.deepEqual(calls,[['browse_study_materials',{dataset_id:'one',item_id:'question',search:'',offset:0,limit:1}]]);
+  const editor=elements(tree).find(e=>e.props?.answerOnly);assert.ok(editor);assert.equal(editor.props.item,current);
+  const saved={criteria:{...snapshot,answer:'gamma'},explanation:'Synthetic revised explanation'};
+  tree=await view.act(()=>editor.props.onSaved('관리 자료를 저장했어요.',saved));
+  await guardRef.current.prepareToLeave();
+  const criteria=elements(tree).filter(e=>e.props?.criteria?.type==='short_answer').map(e=>e.props.criteria.answer);
+  assert.deepEqual(criteria,['alpha','gamma']);
+  assert.equal(result.items[0].judgement,'correct');
+  assert.equal(elements(tree).find(e=>e.props?.answerOnly),undefined);
+});
 
 test('답안 단축키는 문항 유형에 맞게 동작하고 한글 조합·키 반복·빈 답안에는 이동하지 않는다', () => {
   const advances = [];

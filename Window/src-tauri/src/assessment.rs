@@ -150,6 +150,8 @@ impl AssessmentStore {
             let progress = checked_progress(&tx, &self.learner, &r.dataset, &r.item)?;
             items.push(AssessmentItem {
                 position,
+                dataset_id: r.dataset,
+                item_id: r.item,
                 question: r.question,
                 response_text: r.text,
                 criteria: r.criteria,

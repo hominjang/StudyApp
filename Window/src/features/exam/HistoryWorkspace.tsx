@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { describeError, listExamHistory } from '../../bridge/desktop';
 import type { ExamHistoryRow, HistoryFilter } from '../../bridge/desktop';
 
-export function HistoryWorkspace({ ready, refresh, filter, onFilter, busy, onOpen }: {
-  ready: boolean; refresh: number; filter: HistoryFilter; onFilter: (filter: HistoryFilter) => void; busy: boolean; onOpen: (id: string) => void;
+export function HistoryWorkspace({ ready, refresh, filter, onFilter, busy, onOpen, onEnd }: {
+  ready: boolean; refresh: number; filter: HistoryFilter; onFilter: (filter: HistoryFilter) => void; busy: boolean; onOpen: (id: string) => void; onEnd: (id: string) => void;
 }) {
   const [rows, setRows] = useState<ExamHistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,6 +29,6 @@ export function HistoryWorkspace({ ready, refresh, filter, onFilter, busy, onOpe
       : error ? <div role="alert" className="error-banner">{error} <button onClick={() => setRetry((value) => value + 1)}>기록 다시 불러오기</button></div>
       : loading || loadedKey !== requestKey ? <p role="status" className="exam-note">시험 기록을 불러오고 있어요…</p>
       : rows.length === 0 ? <section className="exam-panel"><h2>해당하는 시험이 없어요</h2><p className="exam-note">학습을 시작하거나 다른 상태를 선택해보세요.</p></section>
-      : <div className="history-list">{rows.map((row) => <HistoryRecord key={row.row_key} row={row} busy={busy} onOpen={onOpen} />)}</div>}
+      : <div className="history-list">{rows.map((row) => <HistoryRecord key={row.row_key} row={row} busy={busy} onOpen={onOpen} onEnd={onEnd} />)}</div>}
   </>;
 }

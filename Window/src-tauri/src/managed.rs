@@ -217,11 +217,17 @@ pub fn browse(
     root: &Path,
     r: crate::study_material::StudyRequest,
 ) -> AppResult<crate::study_material::StudyPage> {
+    use crate::exam::{valid_category_name, ExamCategory};
     use crate::study_material::{StudyItem, StudyPage};
     if !(1..=50).contains(&r.limit)
         || r.offset % r.limit != 0
         || r.search.len() > 512
         || r.dataset_id.as_ref().is_some_and(|id| !is_valid_id(id))
+        || r.item_id
+            .as_ref()
+            .is_some_and(|id| r.dataset_id.is_none() || !is_valid_id(id))
+        || (r.category.is_some() && r.dataset_id.is_none())
+        || matches!(&r.category, Some(ExamCategory::Named(name)) if !valid_category_name(name))
     {
         return Err(AppError::validation("study_scope"));
     }
@@ -231,6 +237,7 @@ pub fn browse(
         scan(root)?.0
     };
     let mut items = Vec::new();
+    let search = r.search.to_lowercase();
     for d in materials {
         let hash = fingerprint(root, &d.dataset_id)?.ok_or_else(unavailable)?;
         // The displayed values and edit precondition must come from the same file state.
@@ -241,7 +248,12 @@ pub fn browse(
             return Err(conflict());
         }
         for i in d.items {
-            if i.question.to_lowercase().contains(&r.search.to_lowercase()) {
+            if r.item_id.as_ref().is_none_or(|id| &i.id == id)
+                && r.category.as_ref().is_none_or(|category| {
+                    &ExamCategory::from_value(i.supplement.get("category")) == category
+                })
+                && i.question.to_lowercase().contains(&search)
+            {
                 items.push(StudyItem {
                     material_hash: hash.clone(),
                     dataset_revision: 1,
@@ -804,6 +816,8 @@ mod tests {
         let page = w
             .study_materials(crate::study_material::StudyRequest {
                 dataset_id: None,
+                category: None,
+                item_id: None,
                 search: String::new(),
                 offset: 0,
                 limit: 20,
@@ -826,6 +840,173 @@ mod tests {
             json!(["Synthetic example"])
         );
         assert_eq!(saved.learning_links.len(), 1);
+    }
+
+    #[test]
+    fn study_field_and_item_filters_are_scoped_before_counting_and_paging() {
+        use crate::study_material::StudyRequest;
+        let (_temp, paths, worker) = fixture();
+        let mut material = draft("synthetic");
+        material.items.clear();
+        for (id, field) in [
+            ("one", " Core "),
+            ("two", "Core"),
+            ("three", "Core"),
+            ("other", "Other"),
+            ("blank", " "),
+            ("invalid", "Other"),
+        ] {
+            let mut item = draft("synthetic").items.remove(0);
+            item.id = id.into();
+            item.question = format!("Synthetic {id}");
+            item.supplement.insert("category".into(), json!(field));
+            material.items.push(item);
+        }
+        import(&worker, &material);
+        let mut other = draft("other");
+        other.items[0]
+            .supplement
+            .insert("category".into(), json!("Core"));
+        import(&worker, &other);
+        let path = paths.initial_dir.join("synthetic/supplement.json");
+        let mut supplement: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        for item in supplement["items"].as_array_mut().unwrap() {
+            if item["id"] == "invalid" {
+                item["category"] = json!(["Invalid"]);
+            }
+        }
+        fs::write(path, supplement.to_string()).unwrap();
+        let request = |category, search: &str, offset, item_id: Option<String>| StudyRequest {
+            dataset_id: Some("synthetic".into()),
+            category,
+            item_id,
+            search: search.into(),
+            offset,
+            limit: 2,
+        };
+        let core = Some(ExamCategory::Named("Core".into()));
+        let page = worker
+            .study_materials(request(core.clone(), "", 2, None))
+            .unwrap();
+        assert_eq!((page.total, page.offset, page.items.len()), (3, 2, 1));
+        assert_eq!(page.items[0].item_id, "three");
+        let found = worker
+            .study_materials(request(core, "TWO", 0, None))
+            .unwrap();
+        assert_eq!(found.total, 1);
+        assert_eq!(found.items[0].item_id, "two");
+        for (category, id) in [
+            (ExamCategory::Unclassified, "blank"),
+            (ExamCategory::Invalid, "invalid"),
+        ] {
+            let page = worker
+                .study_materials(request(Some(category), "", 0, None))
+                .unwrap();
+            assert_eq!(page.total, 1);
+            assert_eq!(page.items[0].item_id, id);
+        }
+        let all = worker.study_materials(request(None, "", 0, None)).unwrap();
+        assert_eq!(all.total, 6);
+        let exact = worker
+            .study_materials(request(None, "", 0, Some("one".into())))
+            .unwrap();
+        assert_eq!(exact.total, 1);
+        assert_eq!(exact.items[0].dataset_id, "synthetic");
+        let unknown = worker
+            .study_materials(request(
+                Some(ExamCategory::Named("Removed".into())),
+                "",
+                0,
+                None,
+            ))
+            .unwrap();
+        assert_eq!(unknown.total, 0);
+    }
+
+    #[test]
+    fn submitting_saved_attempt_and_editing_current_answer_preserves_snapshot_and_assessment() {
+        use crate::study_material::StudyRequest;
+        let (_temp, paths, worker) = fixture();
+        let mut material = draft("synthetic");
+        let mut blank = material.items[0].clone();
+        blank.id = "blank".into();
+        material.items.push(blank);
+        import(&worker, &material);
+        import(&worker, &draft("other")); // Duplicate item ID in another dataset.
+        let start = worker.start_exam(request()).unwrap();
+        worker
+            .save_progress(SubmitExamRequest {
+                exam_id: start.exam_id.clone(),
+                revision: 1,
+                current_position: 1,
+                responses: vec!["alpha".into(), "".into()],
+            })
+            .unwrap();
+        let reopened = DbWorker::start(paths, None).unwrap();
+        let saved = reopened.exam_session(start.exam_id).unwrap();
+        let submit = SubmitExamRequest {
+            exam_id: saved.exam_id.clone(),
+            revision: saved.revision,
+            current_position: saved.current_position,
+            responses: saved
+                .items
+                .iter()
+                .map(|item| item.response_text.clone())
+                .collect(),
+        };
+        reopened.submit_exam(submit).unwrap();
+        reopened.complete_exam(saved.exam_id.clone()).unwrap();
+        reopened.complete_exam(saved.exam_id.clone()).unwrap();
+        assert!(reopened.pending_exams().unwrap().is_empty());
+        let view = reopened.assessment_view(saved.exam_id.clone()).unwrap();
+        assert_eq!((view.counts.correct, view.counts.incorrect), (1, 1));
+        assert_eq!(
+            view.items[1].incorrect_reason.as_deref(),
+            Some("unanswered")
+        );
+        let result = &view.items[0];
+        let lookup = || StudyRequest {
+            dataset_id: Some(result.dataset_id.clone()),
+            item_id: Some(result.item_id.clone()),
+            category: None,
+            search: String::new(),
+            offset: 0,
+            limit: 1,
+        };
+        let page = reopened.study_materials(lookup()).unwrap();
+        let item = &page.items[0];
+        reopened
+            .edit_item(crate::authoring::inline::InlineEdit {
+                expected_hash: item.material_hash.clone(),
+                dataset_id: item.dataset_id.clone(),
+                item_id: item.item_id.clone(),
+                question: item.question.clone(),
+                criteria: crate::learning_format::Criteria::ShortAnswer {
+                    answer: "beta".into(),
+                    accepted_answers: vec![],
+                },
+                explanation: Some("Synthetic updated explanation".into()),
+            })
+            .unwrap();
+        let current = reopened.study_materials(lookup()).unwrap();
+        assert_eq!(
+            current.items[0].explanation.as_deref(),
+            Some("Synthetic updated explanation")
+        );
+        assert_ne!(current.items[0].criteria, result.criteria);
+        let after = reopened.assessment_view(saved.exam_id).unwrap();
+        assert_eq!(after.items[0].criteria, result.criteria);
+        assert_eq!(after.items[0].response_text, result.response_text);
+        assert_eq!(after.items[0].judgement, result.judgement);
+        assert_eq!(after.result_revision, view.result_revision);
+        let other = reopened
+            .study_materials(StudyRequest {
+                dataset_id: Some("other".into()),
+                ..lookup()
+            })
+            .unwrap();
+        assert_eq!(other.items[0].criteria, result.criteria);
     }
     #[test]
     fn corrupt_or_deleted_material_does_not_block_other_material_or_history() {

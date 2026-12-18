@@ -101,15 +101,16 @@ test('손상 기록은 열기 버튼과 추정 날짜·점수를 표시하지 �
   const html = renderToStaticMarkup(createElement(HistoryRecord, { row: issue, busy: false, onOpen() {} }));
   assert.match(html, /role="alert"/);assert.doesNotMatch(html, /<button|Invalid Date|NaN|마지막 저장|완료:|0문항/);
 });
-test('미완료 목록은 손상 행만 차단하고 정상 행의 이어 풀기를 유지한다', () => {
-  const html = renderToStaticMarkup(createElement(PendingExams, { exams: [issue, { ...normal, status: 'in_progress' }], busy: false, onResume() {} }));
-  assert.equal((html.match(/<button/g) ?? []).length, 1);assert.match(html, /이어 풀기/);assert.doesNotMatch(html, /Invalid Date|NaN/);
+test('미완료 목록은 정상 진행 행에 이어 풀기와 시험 종료, 제출 행에 처리 재개를 표시한다', () => {
+  const html = renderToStaticMarkup(createElement(PendingExams, { exams: [issue, { ...normal, status: 'in_progress' }, { ...normal, row_key: 'submitted', status: 'submitted' }], busy: false, onResume() {}, onEnd() {} }));
+  assert.equal((html.match(/<button/g) ?? []).length, 3);assert.match(html, /이어 풀기/);assert.match(html, /시험 종료 하기/);assert.match(html, /처리 재개/);assert.doesNotMatch(html, /Invalid Date|NaN/);
 });
 test('정상 기록은 상태별 열기 동작과 완료 점수 표시를 유지한다', () => {
   for (const [status, title] of [['completed', '결과 보기'], ['submitted', '처리 재개'], ['in_progress', '이어 풀기']]) {
-    const html = renderToStaticMarkup(createElement(HistoryRecord, { row: { ...normal, status }, busy: true, onOpen() {} }));
+    const html = renderToStaticMarkup(createElement(HistoryRecord, { row: { ...normal, status }, busy: true, onOpen() {}, onEnd() {} }));
     assert.match(html, new RegExp(title));assert.match(html, /disabled=""/);
     if (status === 'completed') assert.match(html, /정답 2\/3/);else assert.doesNotMatch(html, /정답 2\/3/);
+    assert.equal(html.includes('시험 종료 하기'), status === 'in_progress');
   }
 });
 
@@ -130,5 +131,5 @@ test('혼합 결과는 참고 기준·미평가·정정 동작을 보이며 점�
   const result = { db_version: 2, exam_id: 'synthetic', dataset_titles: ['Synthetic'], counts: { correct: 0, partial: 0, incorrect: 0, ungraded: 1 }, assessment_status: 'pending', result_revision: 0,
     items: [{ position: 0, question: 'Synthetic question', response_text: 'Synthetic original\r\nresponse', criteria: { type: 'descriptive', reference_answer: 'Synthetic reference', key_points: ['Synthetic key point'] }, original_judgement: null, judgement: 'ungraded', incorrect_reason: null, assessment_revision: 0, is_review_target: false, correct_streak: 0, progress_revision: 0 }] };
   const html = renderToStaticMarkup(createElement(MixedResultWorkspace, { result, onUpdate() {}, onPrepare() {}, onHistory() {}, onBusy() {}, guardRef: { current: null } }));
-  assert.match(html, /참고 답안/);assert.match(html, /Synthetic key point/);assert.match(html, /부분정답으로 평가/);assert.match(html, /연결된 기초 문항 확인/);assert.match(html, /Synthetic original\r\nresponse/);assert.doesNotMatch(html, /%|점수 환산/);
+  assert.match(html, /참고 답안/);assert.match(html, /Synthetic key point/);assert.match(html, /부분정답으로 평가/);assert.match(html, /연결된 기초 문항 확인/);assert.match(html, /정답·해설 수정/);assert.match(html, /출제 당시 답안 기준/);assert.match(html, /Synthetic original\r\nresponse/);assert.doesNotMatch(html, /%|점수 환산/);
 });

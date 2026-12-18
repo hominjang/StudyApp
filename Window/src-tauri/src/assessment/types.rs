@@ -53,6 +53,8 @@ pub struct AssessmentCounts {
 #[derive(Debug, Serialize)]
 pub struct AssessmentItem {
     pub position: u32,
+    pub dataset_id: String,
+    pub item_id: String,
     pub question: String,
     pub response_text: String,
     pub criteria: Criteria,

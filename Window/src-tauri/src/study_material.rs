@@ -14,6 +14,10 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct StudyRequest {
     pub dataset_id: Option<String>,
+    #[serde(default)]
+    pub category: Option<crate::exam::ExamCategory>,
+    #[serde(default)]
+    pub item_id: Option<String>,
     pub search: String,
     pub offset: u32,
     pub limit: u32,
@@ -40,6 +44,11 @@ pub struct StudyPage {
 #[cfg(test)]
 pub fn browse(db: &mut Connection, version: u8, request: StudyRequest) -> AppResult<StudyPage> {
     if !matches!(version, 1 | 2)
+        || request.category.is_some()
+        || request
+            .item_id
+            .as_ref()
+            .is_some_and(|id| request.dataset_id.is_none() || !is_valid_id(id))
         || !(1..=50).contains(&request.limit)
         || request.offset % request.limit != 0
         || request.search.len() > 512
@@ -64,10 +73,10 @@ pub fn browse(db: &mut Connection, version: u8, request: StudyRequest) -> AppRes
             ));
         }
     }
-    const FILTER:&str=" WHERE i.is_active=1 AND (?1 IS NULL OR i.dataset_id=?1) AND instr(lower(i.question),lower(?2))>0";
+    const FILTER:&str=" WHERE i.is_active=1 AND (?1 IS NULL OR i.dataset_id=?1) AND instr(lower(i.question),lower(?2))>0 AND (?3 IS NULL OR i.item_id=?3)";
     let count: i64 = tx.query_row(
         &format!("SELECT COUNT(*) FROM items i{FILTER}"),
-        params![request.dataset_id, request.search],
+        params![request.dataset_id, request.search, request.item_id],
         |r| r.get(0),
     )?;
     let total = u32::try_from(count).map_err(|_| AppError::inconsistent())?;
@@ -79,13 +88,14 @@ pub fn browse(db: &mut Connection, version: u8, request: StudyRequest) -> AppRes
     } else {
         "i.answer,i.accepted_answers_json"
     };
-    let sql=format!("SELECT i.dataset_id,i.item_id,d.title,i.question,{fields},s.payload_json,d.revision FROM items i JOIN datasets d ON d.dataset_id=i.dataset_id LEFT JOIN supplements s ON s.dataset_id=i.dataset_id AND s.item_id=i.item_id{FILTER} ORDER BY d.position,d.dataset_id,i.position,i.item_id LIMIT ?3 OFFSET ?4");
+    let sql=format!("SELECT i.dataset_id,i.item_id,d.title,i.question,{fields},s.payload_json,d.revision FROM items i JOIN datasets d ON d.dataset_id=i.dataset_id LEFT JOIN supplements s ON s.dataset_id=i.dataset_id AND s.item_id=i.item_id{FILTER} ORDER BY d.position,d.dataset_id,i.position,i.item_id LIMIT ?4 OFFSET ?5");
     let mut items = Vec::new();
     {
         let mut statement = tx.prepare(&sql)?;
         let mut rows = statement.query(params![
             request.dataset_id,
             request.search,
+            request.item_id,
             request.limit,
             offset
         ])?;

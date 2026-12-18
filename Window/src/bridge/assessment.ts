@@ -7,7 +7,7 @@ export type Criteria = { type: 'short_answer'; answer: string; accepted_answers:
 export type AssessmentView = {
   exam_id: string; result_revision: number; assessment_status: 'pending' | 'complete';
   counts: { correct: number; partial: number; incorrect: number; ungraded: number };
-  items: { position: number; question: string; response_text: string; criteria: Criteria;
+  items: { position: number; dataset_id: string; item_id: string; question: string; response_text: string; criteria: Criteria;
     original_judgement: Judgement | null; judgement: Judgement | 'ungraded';
     incorrect_reason: 'no_match' | 'unanswered' | 'user' | null; assessment_revision: number;
     is_review_target: boolean; correct_streak: number; progress_revision: number }[];

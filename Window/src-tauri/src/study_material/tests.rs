@@ -36,6 +36,8 @@ fn fixture(version: u8) -> (tempfile::TempDir, AppPaths, RuntimeStore) {
 fn request() -> StudyRequest {
     StudyRequest {
         dataset_id: None,
+        category: None,
+        item_id: None,
         search: String::new(),
         offset: 0,
         limit: 20,

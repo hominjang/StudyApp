@@ -37,7 +37,7 @@ impl ExamCategory {
     }
 }
 
-fn valid_category_name(name: &str) -> bool {
+pub(crate) fn valid_category_name(name: &str) -> bool {
     !name.is_empty()
         && name == name.trim()
         && name.len() <= 4096
